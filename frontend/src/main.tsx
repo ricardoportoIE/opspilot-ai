@@ -4,6 +4,7 @@ import { api, message } from './api'
 import { CaseCentre } from './CaseCentre'
 import { DecisionDetails, type DecisionFacts } from './DecisionDetails'
 import { ExceptionWorkflow } from './ExceptionWorkflow'
+import { OperationsDashboard } from './OperationsDashboard'
 import type { ResolutionOptions } from './ResolutionProposal'
 import { PolicyAdmin } from './PolicyAdmin'
 import './styles.css'
@@ -36,7 +37,7 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Enquiry>()
   const [passage, setPassage] = useState<Passage>()
-  const [workspaceTab, setWorkspaceTab] = useState<'home' | 'enquiry' | 'cases'>('home')
+  const [workspaceTab, setWorkspaceTab] = useState<'home' | 'enquiry' | 'cases' | 'operations'>('home')
   const dialogue = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -118,8 +119,9 @@ function App() {
   const supervisor = user?.role === 'supervisor'
   const operational = user && user.role !== 'policy_admin'
   const showCases = !!operational && workspaceTab === 'cases'
+  const showOperations = supervisor && workspaceTab === 'operations'
   const showQueue = supervisor && workspaceTab === 'home'
-  const showEnquiry = !!operational && !showQueue && !showCases
+  const showEnquiry = !!operational && !showQueue && !showCases && !showOperations
   const showSignIn = !user && !token
 
   return <>
@@ -159,7 +161,10 @@ function App() {
         {supervisor && <button aria-pressed={showQueue} onClick={() => setWorkspaceTab('home')}>Approval queue</button>}
         <button aria-pressed={showEnquiry} onClick={() => setWorkspaceTab('enquiry')}>Reservation enquiries</button>
         <button aria-pressed={showCases} onClick={() => setWorkspaceTab('cases')}>Case centre</button>
+        {supervisor && <button aria-pressed={showOperations} onClick={() => setWorkspaceTab('operations')}>Operations dashboard</button>}
       </nav>}
+      {showOperations && <OperationsDashboard token={token} properties={user.properties}
+        openCases={() => setWorkspaceTab('cases')} />}
       {showEnquiry && <section className="card">
         <h1>Reservation enquiry</h1>
         <p>Check whether a reservation qualifies for a refund.</p>
@@ -188,7 +193,7 @@ function App() {
       {operational && <CaseCentre token={token} active={showCases}
         enquiryId={showEnquiry && result?.permitted_next_steps.includes('manual_review') ? result.enquiry_id ?? undefined : undefined}
         openCentre={() => setWorkspaceTab('cases')} />}
-      {operational && !showCases && <ExceptionWorkflow token={token} role={user.role} properties={user.properties}
+      {operational && !showCases && !showOperations && <ExceptionWorkflow token={token} role={user.role} properties={user.properties}
         enquiry={showEnquiry ? result : undefined} readPassage={readPassage} showQueue={!!showQueue} />}
       <dialog ref={dialogue} aria-labelledby="citation-heading" onClose={() => setPassage(undefined)}>
         {passage && <>

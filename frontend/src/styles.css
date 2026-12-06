@@ -413,3 +413,11 @@ summary { cursor: pointer; color: var(--primary); font-weight: 650; }
 @media (prefers-reduced-motion: reduce) {
   button { transition: none; }
 }
+.dashboard-table { overflow-x: auto; }
+.dashboard-table table { width: 100%; border-collapse: collapse; }
+.dashboard-table caption { text-align: left; padding-block: 0.6rem; font-weight: 650; }
+.dashboard-table th, .dashboard-table td {
+  padding: 0.75rem;
+  border-bottom: 1px solid currentColor;
+  text-align: left;
+}

@@ -66,3 +66,7 @@ The walkthrough uses the simulated provider from `.env.example`. For an OpenAI t
 ## Simulate a resolution
 
 An exception draft can carry a simulated full or partial refund, travel credit or reschedule. Full refunds use the verified booking total. Monetary options require a known booking price and currency. Request revisions retain the proposal that was reviewed, and OpsPilot checks it again before creating a synthetic ticket. It does not update the booking or move funds.
+
+## Review operations metrics
+
+Supervisors can open the Operations dashboard and filter by an assigned property and a seven-day or thirty-day period. Open and overdue counts are the current manual case backlog. A case becomes overdue at 24 hours, including time spent waiting for information. The mean decision time covers manual case resolutions and supervisor approvals or rejections recorded in the selected period, measured from case opening or exception request creation.

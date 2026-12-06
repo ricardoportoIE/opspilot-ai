@@ -7,6 +7,7 @@ from mcp import Client, StdioServerParameters
 from pydantic import ValidationError
 
 from .database import database_url
+from .execution import TicketResult
 from .reservation_contract import ReservationLookup, ReservationSnapshot
 
 
@@ -37,7 +38,7 @@ async def call_local_tool(
             return response.structured_content
     except Exception:
         # SDK transport errors may contain process or request data.
-        raise ToolUnavailable("The reservation tool is temporarily unavailable.") from None
+        raise ToolUnavailable("The local tool is temporarily unavailable.") from None
 
 
 def read_reservation(actor_id: int, reference: str) -> ReservationSnapshot | None:
@@ -58,3 +59,23 @@ def read_reservation(actor_id: int, reference: str) -> ReservationSnapshot | Non
 
 def get_reservation_reader() -> ReservationReader:
     return read_reservation
+
+
+def executor_process(url: str) -> StdioServerParameters:
+    return StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "opspilot.mcp_server"],
+        env={"DATABASE_URL": url, "OPSPILOT_MCP_EXECUTOR": "worker"},
+    )
+
+
+def write_ticket(request_id: str, revision: int, execution_key: str) -> TicketResult:
+    response = asyncio.run(call_local_tool(
+        executor_process(database_url()), "create_exception_ticket",
+        {"request_id": request_id, "revision": revision, "execution_key": execution_key},
+        float(os.getenv("OPSPILOT_MCP_TIMEOUT_SECONDS", "5")),
+    ))
+    try:
+        return TicketResult.model_validate(response)
+    except ValidationError:
+        raise ToolUnavailable("The execution tool returned an invalid response.") from None

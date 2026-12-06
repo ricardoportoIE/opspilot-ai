@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from .approval_api import router as approval_router
 from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, sign_in, token_digest
 from .enquiries import Citation, review
 from .mcp_client import ReservationReader, ToolUnavailable, get_reservation_reader
@@ -18,6 +19,7 @@ from .reservation_contract import Reference
 
 app = FastAPI(title="OpsPilot AI", version="0.1.0")
 app.include_router(policy_router)
+app.include_router(approval_router)
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 Reader = Annotated[ReservationReader, Depends(get_reservation_reader)]
@@ -121,6 +123,6 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
     db.commit()
     if not reservation:
         raise inaccessible()
+    next_steps = {Decision.UNDETERMINED: ["manual_review"], Decision.EXCEPTION_REVIEW: ["create_draft"]}
     return EnquiryResult(enquiry_id=enquiry_id, decision=decision, explanation=EXPLANATIONS[decision],
-                         citations=reviewed.citations, permitted_next_steps=["manual_review"]
-                         if decision == Decision.UNDETERMINED else [])
+                         citations=reviewed.citations, permitted_next_steps=next_steps.get(decision, []))

@@ -38,3 +38,11 @@ The policy administrator can create Markdown drafts and publish complete version
 Retrieval scopes candidates by property, rate, visibility and the booked version before ranking. PostgreSQL full-text and pgvector cosine rankings are combined. The fake provider is the default. To use OpenAI, configure the separate chat and embedding models in `.env` and seed a fresh demo database for that provider. The embedding index uses 128 dimensions and tracks its model. Published policy text and chunks are immutable. If the evidence or provider fails, the workflow returns manual review.
 
 The [official MCP Python SDK](https://py.sdk.modelcontextprotocol.io/client/transports/) runs a local stdio subprocess for each enquiry. The API supplies the signed-in user from its trusted session. The tool accepts only a reservation reference and checks the user's live role and membership again. A timeout returns manual review without persisting an actionable enquiry.
+
+## Supervisor review
+
+1. As `staff.york`, look up `DEMO-EXCEPTION`, open the evidence, enter a reason and create a draft. Submit the revision for approval.
+2. In a separate browser session, sign in as `supervisor.york`. Open the request from the approval queue, inspect the frozen reason and policy, then record a decision with a reason.
+3. Return to the request and verify its ticket reference and history. The local worker claims the approved job, rechecks live access and reservation details, and runs the executor-only MCP tool.
+
+Drafts and pending requests expire after 48 hours. An approval expires after 24 hours. Tickets use a database-enforced request key. Recovery after a lost response checks for the original ticket before another attempt. The demo creates synthetic tickets.

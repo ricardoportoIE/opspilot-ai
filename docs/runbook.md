@@ -2,7 +2,7 @@
 
 ## Start and seed
 
-Start Docker with Compose. Copy `.env.example` to `.env` using `cp .env.example .env` in Bash or `Copy-Item .env.example .env` in PowerShell. Run the following from the repository root.
+Start Docker and open a terminal at the repository root. On your first run, copy `.env.example` to `.env` with `cp .env.example .env` in Bash or `Copy-Item .env.example .env` in PowerShell. Then run the following commands.
 
 ```bash
 docker compose up --build -d --wait
@@ -17,8 +17,8 @@ Open [the workspace](http://127.0.0.1:5177). Use [`/health`](http://127.0.0.1:80
 All demo accounts use the password `opspilot-demo`. The accounts, hotel properties and reservations are synthetic.
 
 1. Sign in as `staff.york`. Enter `DEMO-EXCEPTION`, open the **Supervisor review** citation and check the booked policy version.
-2. Sign in as `staff.bath` in a separate session. The same reference returns a generic unavailable message.
-3. Use the York staff session to create an exception draft and submit it. Review the revision shown in the request summary.
+2. Sign in as `staff.bath` in a separate browser profile or private window. The workspace reports that the same reservation is unavailable to this account.
+3. Use the York staff session to create an exception draft. Enter a reason and select a simulated resolution if applicable. Review the draft, then select **Submit for approval**.
 4. Sign in as `supervisor.york` in a separate session. Set the **Property** filter to **YORK**, open the pending request, review its reason and evidence, then approve it and record a reason.
 5. Watch for **Ticket created**. Copy the request ID shown with the request details.
 6. Replace `REQUEST_ID` in the following command and run it. Select **Refresh status** and open **Request history** to see the replay event. The ticket reference should match the first execution.
@@ -41,7 +41,7 @@ The **Decision details** panel shows the reservation facts used at enquiry time,
 
 Use the policy administration workspace to create a Markdown draft. A heading such as `## Supervisor review [exception-review]` identifies a passage. The publishing checks require decision clauses to match the supported wording for the rate plan. A publication window includes its start and excludes its end. [Demo policy templates](../backend/opspilot/demo_policies.py) · [Publication rules](../backend/opspilot/policies.py)
 
-For flexible rates, set the refund notice in hours and use the same number in the decision clauses. Open **Simulate** on a draft to compare a synthetic reservation against the currently effective policy. The preview flags unavailable decision clauses. **Publish successor** can close the preceding open window at a future start date when all existing bookings still fall inside the preceding window.
+For flexible rates, set the refund notice in hours and use the same number in the decision clauses. Select **Simulate** on a draft to compare how the draft and the current policy would assess the same synthetic reservation. The preview indicates whether each outcome has a supporting clause. **Publish successor** can close the preceding open window at a future start date if all reservations linked to that version still fall within its window.
 
 ## Inspect a failure
 
@@ -51,13 +51,15 @@ The worker allows up to three attempts for transient failures and recovers inter
 
 ## Stop, reset or roll back
 
-Stop the services with `docker compose down`. The demo data volume is kept. To reseed the workspace, run the following command and sign in again. It replaces the existing demo data, including audit history and sessions, and requires the demo flag and dedicated database name.
+Run `docker compose down` to stop the services and retain the demo data volume.
+
+To replace the synthetic dataset, run the reset command while the services are running. The reset requires `OPSPILOT_DEMO=true` and the `opspilot_demo` database. It clears workflow records, audit history and sessions. Sign in again after the reset.
 
 ```bash
 docker compose exec -T api python -m opspilot.demo reset
 ```
 
-Before a local rollback, back up PostgreSQL. Apply the Alembic downgrade to the revision required by the previous reviewed commit, then check out that commit and rebuild the services. A downgrade can remove tables or columns added since the target revision. Use the backup to recover data removed by the downgrade.
+To roll back locally, back up PostgreSQL first. While the current API container is running, use `docker compose exec -T api alembic downgrade REVISION` with the schema revision required by the earlier commit. Check out that commit and rebuild the services. Downgrades can remove tables, columns and their data. Restore from the backup if that data is needed again.
 
 ## Use a different model provider
 
@@ -69,12 +71,22 @@ An exception draft can carry a simulated full or partial refund, travel credit o
 
 ## Review operations metrics
 
-Supervisors can open the Operations dashboard and filter by an assigned property and a seven-day or thirty-day period. Open and overdue counts are the current manual case backlog. A case becomes overdue at 24 hours, including time spent waiting for information. The mean decision time covers manual case resolutions and supervisor approvals or rejections recorded in the selected period, measured from case opening or exception request creation.
+Supervisors can open the **Operations dashboard** and filter by an assigned property and a decision period of 7 or 30 days. Open and overdue counts describe the current manual case backlog. A case becomes overdue 24 hours after opening, including time spent waiting for information. The average time to first decision uses manual case resolutions and supervisor approvals or rejections recorded in the selected period. It measures elapsed time from case opening or exception request creation.
 
 ## Synchronise a reservation with the PMS
 
 In the local demo, sign in as `supervisor.york`, check `DEMO-PMS` and select **Refresh from PMS**. The simulated connection returns an earlier arrival date. The new enquiry shows the outcome against the booked policy and the time of the successful refresh.
 
-To use an OPERA Cloud sandbox, set `OPSPILOT_PMS_PROVIDER=opera_cloud`, `OPSPILOT_OHIP_BASE_URL` to the HTTPS OHIP gateway origin, `OPSPILOT_OHIP_APP_KEY` to the sandbox application key and `OPSPILOT_OHIP_ACCESS_TOKEN` to a current access token. Set `OPSPILOT_OHIP_HOTELS` to a JSON object mapping local property codes to hotel IDs and existing local reservation references to OHIP reservation IDs. Use one OHIP hotel per local property and keep credentials in local environment configuration. Recreate the API container when the access token changes. See the [OHIP reservation request](https://www.postman.com/hospitalityapis/oracle-hospitality-apis/request/ypetqqd/retrieve-reservation-details-by-id) and [Oracle's reservation schema](https://github.com/oracle/hospitality-api-docs/blob/main/rest-api-specs/property/v1/rsv.json).
+To connect an OPERA Cloud sandbox, configure the Oracle Hospitality Integration Platform (OHIP) settings in your local `.env` file.
 
-The connector reads the current reservation status and arrival date. For a changed date it uses the reservation's existing local check-in time in the property's configured time zone. OpsPilot uses its local records for the rate, price, booked policy and refunds. After an unsuccessful refresh, the workspace shows the last verified snapshot and its timestamp. Use a configured sandbox to verify tenant-specific permissions and data.
+| Setting | Value |
+|---|---|
+| `OPSPILOT_PMS_PROVIDER` | `opera_cloud` |
+| `OPSPILOT_OHIP_BASE_URL` | HTTPS origin of the OHIP gateway |
+| `OPSPILOT_OHIP_APP_KEY` | Sandbox application key |
+| `OPSPILOT_OHIP_ACCESS_TOKEN` | Current sandbox access token |
+| `OPSPILOT_OHIP_HOTELS` | JSON mapping from local property codes to OHIP hotel IDs and from existing local reservation references to OHIP reservation IDs. Use one OHIP hotel per property. |
+
+Use the example in `.env.example` for the mapping format. Apply the settings with `docker compose up -d --force-recreate api`. Repeat that command when the access token changes. [Example environment](../.env.example) · [Oracle reservation API specification](https://github.com/oracle/hospitality-api-docs/blob/main/rest-api-specs/property/v1/rsv.json)
+
+The connector reads the current reservation status and arrival date. If the date changes, OpsPilot combines the new date with the existing check-in time in the property's time zone. The local records supply the rate, price, policy version and refund status. If a refresh fails, the workspace shows the previous snapshot and its last synchronisation time, if available. The automated tests use simulated OHIP responses. A configured sandbox is required to verify the hotel's permissions and data.

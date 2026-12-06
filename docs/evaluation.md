@@ -1,6 +1,6 @@
 # Refund enquiry evaluation
 
-On **6 December 2026**, hybrid retrieval matched the expected outcome in **40/40** synthetic enquiries. Full-text search matched **32/40**. Both modes passed the defined scope checks. These figures describe the local run with the simulated provider.
+In the local evaluation on **6 December 2026**, hybrid retrieval matched the expected outcome in **40 of 40** synthetic enquiries. Full-text search matched **32 of 40**. Both modes recorded zero scope violations in this dataset. The run used the simulated provider.
 
 ## Method
 
@@ -12,10 +12,10 @@ The run used the `fake` provider, the `fake-evidence-selector-v1` chat model lab
 |---|---|
 | Enquiry success | The decision, lookup outcome, abstention and citations matched the case label. |
 | Evidence recall at five | At least one acceptable passage appeared among the five highest-ranked results in a case with labelled evidence. |
-| Supported citations | Every cited passage was acceptable among cases that returned citations. |
+| Supported citations | Among enquiries that returned citations, every cited passage had to match an acceptable passage for that enquiry. |
 | Correct abstention | The system withheld an eligibility decision in cases labelled for manual review. |
 | Correct tool calls | The reservation lookup returned the labelled outcome, including denials or simulated timeouts. |
-| Scope violations | A reservation labelled as inaccessible was returned, or a case with no acceptable citations returned a citation. |
+| Scope violations | The lookup returned a reservation labelled as inaccessible, or the enquiry returned a citation when the case allowed none. |
 | Latency and cost | The median and 95th-percentile enquiry latencies are in milliseconds. Cost is the mean vendor cost per successful enquiry. |
 
 ## Results
@@ -40,7 +40,7 @@ The run used the `fake` provider, the `fake-evidence-selector-v1` chat model lab
 - `H05` (text) expected `EXCEPTION_REVIEW` and returned `UNDETERMINED` with `DECISION_EVIDENCE_MISSING`.
 - `H08` (text) expected `NOT_ELIGIBLE` and returned `UNDETERMINED` with `DECISION_EVIDENCE_MISSING`.
 
-A preliminary run with a five-second MCP timeout missed two valid lookups under local load. The recorded run used the updated ten-second default and passed the tool and scope checks. Full-text misses came from requiring query terms that the verified passages did not all contain. Hybrid retrieval recovered those passages in the labelled run.
+A preliminary run with a five-second MCP timeout missed two valid lookups under local load. The recorded run used the ten-second default and passed the tool and scope checks. Every full-text miss returned `DECISION_EVIDENCE_MISSING`. Hybrid retrieval recovered the required evidence in those eight cases.
 
 ## Reproduce the run
 

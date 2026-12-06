@@ -52,3 +52,44 @@ test('a different supervisor approves the frozen draft and the worker creates a 
     await supervisorSession.close()
   }
 })
+
+test('a legacy enquiry becomes one auditable manual case for the assigned property', async ({ browser }) => {
+  test.setTimeout(60_000)
+  const staffSession = await browser.newContext()
+  const supervisorSession = await browser.newContext()
+  const outsideSession = await browser.newContext()
+  try {
+    const staff = await staffSession.newPage()
+    await signIn(staff, 'staff.york')
+    await staff.getByLabel('Reservation reference').fill('DEMO-LEGACY')
+    await staff.getByRole('button', { name: 'Check eligibility' }).click()
+    await staff.getByRole('button', { name: 'Send to manual review' }).click()
+    await expect(staff.getByRole('heading', { name: 'Manual case for DEMO-LEGACY' })).toBeVisible()
+    await staff.getByRole('button', { name: 'Reservation enquiries' }).click()
+    await staff.getByRole('button', { name: 'Send to manual review' }).click()
+    await expect(staff.getByRole('button', { name: 'Open case for DEMO-LEGACY' })).toHaveCount(1)
+
+    const outside = await outsideSession.newPage()
+    await signIn(outside, 'staff.bath')
+    await outside.getByRole('button', { name: 'Case centre' }).click()
+    await expect(outside.getByText('No manual review cases.')).toBeVisible()
+    await expect(outside.getByRole('button', { name: 'Open case for DEMO-LEGACY' })).toHaveCount(0)
+
+    const supervisor = await supervisorSession.newPage()
+    await signIn(supervisor, 'supervisor.york')
+    await supervisor.getByRole('button', { name: 'Case centre' }).click()
+    await supervisor.getByRole('button', { name: 'Open case for DEMO-LEGACY' }).click()
+    await supervisor.getByRole('button', { name: 'Take case' }).click()
+    await supervisor.getByRole('combobox', { name: 'Case action' }).selectOption('resolve')
+    await supervisor.getByLabel('Case note').fill('The booked policy was checked manually.')
+    await supervisor.getByRole('button', { name: 'Record case update' }).click()
+    await expect(supervisor.getByRole('status')).toContainText('Resolved')
+    await staff.getByRole('button', { name: 'Refresh case' }).click()
+    await expect(staff.getByRole('status')).toContainText('Resolved')
+    await expect(staff.getByText('The booked policy was checked manually.')).toBeVisible()
+  } finally {
+    await staffSession.close()
+    await supervisorSession.close()
+    await outsideSession.close()
+  }
+})

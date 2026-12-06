@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, message } from './api'
+import { CaseCentre } from './CaseCentre'
 import { ExceptionWorkflow } from './ExceptionWorkflow'
 import { PolicyAdmin } from './PolicyAdmin'
 import './styles.css'
@@ -31,7 +32,7 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Enquiry>()
   const [passage, setPassage] = useState<Passage>()
-  const [supervisorTab, setSupervisorTab] = useState<'queue' | 'enquiry'>('queue')
+  const [workspaceTab, setWorkspaceTab] = useState<'home' | 'enquiry' | 'cases'>('home')
   const dialogue = useRef<HTMLDialogElement>(null)
 
   useEffect(() => {
@@ -53,7 +54,7 @@ function App() {
     setUser(undefined)
     setResult(undefined)
     setPassage(undefined)
-    setSupervisorTab('queue')
+    setWorkspaceTab('home')
     setError('')
   }
 
@@ -111,8 +112,10 @@ function App() {
   }
 
   const supervisor = user?.role === 'supervisor'
-  const showQueue = supervisor && supervisorTab === 'queue'
-  const showEnquiry = user && user.role !== 'policy_admin' && !showQueue
+  const operational = user && user.role !== 'policy_admin'
+  const showCases = !!operational && workspaceTab === 'cases'
+  const showQueue = supervisor && workspaceTab === 'home'
+  const showEnquiry = !!operational && !showQueue && !showCases
   const showSignIn = !user && !token
 
   return <>
@@ -148,9 +151,10 @@ function App() {
       </div>}
       {!user && token && <p className="card" role="status">Opening workspace…</p>}
       {user?.role === 'policy_admin' && <PolicyAdmin token={token} />}
-      {supervisor && <nav aria-label="Supervisor workspace" className="workspace-nav">
-        <button aria-pressed={showQueue} onClick={() => setSupervisorTab('queue')}>Approval queue</button>
-        <button aria-pressed={!showQueue} onClick={() => setSupervisorTab('enquiry')}>Reservation enquiries</button>
+      {operational && <nav aria-label="Reservation workspace" className="workspace-nav">
+        {supervisor && <button aria-pressed={showQueue} onClick={() => setWorkspaceTab('home')}>Approval queue</button>}
+        <button aria-pressed={showEnquiry} onClick={() => setWorkspaceTab('enquiry')}>Reservation enquiries</button>
+        <button aria-pressed={showCases} onClick={() => setWorkspaceTab('cases')}>Case centre</button>
       </nav>}
       {showEnquiry && <section className="card">
         <h1>Reservation enquiry</h1>
@@ -176,7 +180,10 @@ function App() {
           })}
         </ul>}
       </section>}
-      {user && user.role !== 'policy_admin' && <ExceptionWorkflow token={token} role={user.role} properties={user.properties}
+      {operational && <CaseCentre token={token} active={showCases}
+        enquiryId={showEnquiry && result?.permitted_next_steps.includes('manual_review') ? result.enquiry_id ?? undefined : undefined}
+        openCentre={() => setWorkspaceTab('cases')} />}
+      {operational && !showCases && <ExceptionWorkflow token={token} role={user.role} properties={user.properties}
         enquiry={showEnquiry ? result : undefined} readPassage={readPassage} showQueue={!!showQueue} />}
       <dialog ref={dialogue} aria-labelledby="citation-heading" onClose={() => setPassage(undefined)}>
         {passage && <>

@@ -115,6 +115,7 @@ class Enquiry(Base):
     reservation_reference: Mapped[str] = mapped_column(ForeignKey("reservations.reference"))
     reservation_revision: Mapped[int]
     decision: Mapped[str] = mapped_column(String(24))
+    decision_reason: Mapped[str | None] = mapped_column(String(64))
     policy_version_id: Mapped[int | None] = mapped_column(ForeignKey("policy_versions.id"))
     citation_ids: Mapped[list[int]] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -208,3 +209,45 @@ class Ticket(Base):
     reference: Mapped[str] = mapped_column(String(32), unique=True)
     revision: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+OPEN_CASE_CONDITION = text("status <> 'RESOLVED'")
+
+
+class SupportCase(Base):
+    __tablename__ = "support_cases"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('OPEN', 'IN_REVIEW', 'WAITING_INFORMATION', 'RESOLVED')", name="support_case_status",
+        ),
+        CheckConstraint("(status = 'OPEN') = (assignee_id IS NULL)", name="support_case_assignment"),
+        CheckConstraint("(status = 'RESOLVED') = (resolved_at IS NOT NULL)", name="support_case_resolution"),
+        Index("uq_open_case_reservation", "reservation_reference", unique=True,
+              postgresql_where=OPEN_CASE_CONDITION, sqlite_where=OPEN_CASE_CONDITION),
+        Index("ix_support_case_queue", "property_code", "status", "opened_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    enquiry_id: Mapped[str] = mapped_column(ForeignKey("enquiries.id"))
+    reservation_reference: Mapped[str] = mapped_column(ForeignKey("reservations.reference"))
+    property_code: Mapped[str] = mapped_column(ForeignKey("properties.code"))
+    requester_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    assignee_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(24), default="OPEN")
+    revision: Mapped[int] = mapped_column(default=1)
+    reason: Mapped[str] = mapped_column(String(64))
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SupportCaseEvent(Base):
+    __tablename__ = "support_case_events"
+    __table_args__ = (Index("ix_support_case_history", "case_id", "id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    case_id: Mapped[str] = mapped_column(ForeignKey("support_cases.id"))
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(24))
+    note: Mapped[str | None] = mapped_column(String(1000))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    correlation_id: Mapped[str] = mapped_column(String(36))

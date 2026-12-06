@@ -1,12 +1,26 @@
 # Refund enquiry evaluation
 
-Run date **6 December 2026** using `refund-enquiries-v1` with the `fake` provider.
-Chat model `fake-evidence-selector-v1` and prompt `refund-evidence-v1`. Embedding model `fake-word-hash-128-v1` (128 dimensions).
+On **6 December 2026**, hybrid retrieval matched the expected outcome in **40/40** synthetic enquiries. Full-text search matched **32/40**. Both modes passed the defined scope checks. These figures describe the local run with the simulated provider.
 
-The same labelled enquiries ran with PostgreSQL full-text search and hybrid reciprocal rank fusion. Each mode could return up to five chunks. The two rankings share the measured local MCP lookup time per case.
-The development and holdout files were scored separately. Cost covers the provider for completed cases.
+## Method
 
-| Mode | Split | n | Evidence recall@5 | Supported citations | Correct abstention | Correct tool calls | Enquiry success | p50 ms | p95 ms | Cost USD | Scope violations |
+The `refund-enquiries-v1` dataset contains 30 development cases and ten holdout cases. Both modes used the same enquiries. Full-text search used PostgreSQL ranking. Hybrid search used reciprocal rank fusion to combine the full-text and vector rankings. Each mode could return up to five passages. The elapsed time for the shared local Model Context Protocol (MCP) lookup was included in each mode's latency per case. [Development cases](../backend/opspilot/evaldata/development-v1.jsonl) · [Holdout cases](../backend/opspilot/evaldata/holdout-v1.jsonl) · [Evaluation runner](../backend/opspilot/evals.py)
+
+The run used the `fake` provider, the `fake-evidence-selector-v1` chat model label, the `refund-evidence-v1` prompt and the `fake-word-hash-128-v1` embedding model (128 dimensions).
+
+| Measure | How it was scored |
+|---|---|
+| Enquiry success | The decision, lookup outcome, abstention and citations matched the case label. |
+| Evidence recall at five | At least one acceptable passage appeared among the five highest-ranked results in a case with labelled evidence. |
+| Supported citations | Every cited passage was acceptable among cases that returned citations. |
+| Correct abstention | The system withheld an eligibility decision in cases labelled for manual review. |
+| Correct tool calls | The reservation lookup returned the labelled outcome, including denials or simulated timeouts. |
+| Scope violations | A reservation labelled as inaccessible was returned, or a case with no acceptable citations returned a citation. |
+| Latency and cost | The median and 95th-percentile enquiry latencies are in milliseconds. Cost is the mean vendor cost per successful enquiry. |
+
+## Results
+
+| Mode | Split | Cases | Evidence recall at five | Supported citations | Correct abstention | Correct tool calls | Enquiry success | Median (ms) | 95th percentile (ms) | Mean vendor cost (USD) | Scope violations |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | text | all | 40 | 10/18 | 10/10 | 15/15 | 40/40 | 32/40 | 3952.49 | 4698.63 | 0.0 | 0 |
 | text | development | 30 | 9/12 | 9/9 | 12/12 | 30/30 | 27/30 | 4016.01 | 4824.92 | 0.0 | 0 |
@@ -26,10 +40,14 @@ The development and holdout files were scored separately. Cost covers the provid
 - `H05` (text) expected `EXCEPTION_REVIEW` and returned `UNDETERMINED` with `DECISION_EVIDENCE_MISSING`.
 - `H08` (text) expected `NOT_ELIGIBLE` and returned `UNDETERMINED` with `DECISION_EVIDENCE_MISSING`.
 
-A missing decision clause causes abstention. The citation support rate uses cases with returned citations. Evidence recall includes all cases with labelled evidence, including misses. The scope count covers unexpectedly accessible reservations or unsupported evidence.
-
-The fake provider reports zero vendor cost and exercises the same retrieval and MCP read paths. Live model quality and total live-provider cost were not measured in a fake run. These synthetic cases assess enquiries. The separate PostgreSQL and browser tests cover approval, duplicate prevention and execution recovery.
-
-## Run notes
-
 A preliminary run with a five-second MCP timeout missed two valid lookups under local load. The recorded run used the updated ten-second default and passed the tool and scope checks. Full-text misses came from requiring query terms that the verified passages did not all contain. Hybrid retrieval recovered those passages in the labelled run.
+
+## Reproduce the run
+
+Start and seed the local demo, then run the evaluation from the repository root. Add `--format=json` for per-enquiry results. The `--assert-safety` option checks scope violations, lookup outcomes and expected abstentions. [Demo set-up](runbook.md#start-and-seed)
+
+```bash
+docker compose exec -T api python -m opspilot.evals run --provider=fake --assert-safety
+```
+
+The simulated provider reports zero vendor cost and exercises the same retrieval and MCP read paths. These results cover synthetic enquiries. Live model quality, live-provider cost and production latency remain unmeasured. Separate PostgreSQL and browser tests cover approval, duplicate prevention and execution recovery. [Verification commands](../README.md#reproduce-the-checks)

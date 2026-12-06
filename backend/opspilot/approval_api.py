@@ -1,7 +1,7 @@
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -12,22 +12,29 @@ from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible,
 from .models import ApprovalDecision, AuditEvent, Enquiry, ExceptionRequest, ExceptionRevision, PolicyChunk, PolicyVersion, Ticket
 from .policies import visible_versions
 from .refunds import Decision, authorised_reservation
+from .resolutions import ResolutionInput, ResolutionOptions, simulate, still_current
 
 router = APIRouter(prefix="/api/v1")
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
 class DraftInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     enquiry_id: Annotated[str, StringConstraints(min_length=36, max_length=36)]
     reason: Reason
+    proposal: ResolutionInput | None = None
 
 
 class RevisionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     revision: int = Field(strict=True, ge=1)
 
 
 class EditInput(RevisionInput):
     reason: Reason
+    proposal: ResolutionInput | None = None
 
 
 class ApprovalInput(RevisionInput):
@@ -41,7 +48,7 @@ def view(db: Db, item: ExceptionRequest, actor: Actor, current_time: Clock, incl
     result = {
         "id": item.id, "revision": item.revision, "status": status, "reference": item.reservation_reference,
         "property_code": item.property_code, "reason": revision.reason, "expires_at": as_utc(item.expires_at),
-        "decision": Decision.EXCEPTION_REVIEW, "requester_id": item.requester_id,
+        "decision": Decision.EXCEPTION_REVIEW, "requester_id": item.requester_id, "proposal": revision.proposal,
         "can_decide": actor.role == "supervisor" and actor.id != item.requester_id and status == "PENDING_APPROVAL",
     }
     if not include_history:
@@ -57,7 +64,11 @@ def view(db: Db, item: ExceptionRequest, actor: Actor, current_time: Clock, incl
         ).order_by(PolicyChunk.id))
         citations = [citation(version, chunk) for chunk in relevant]
     history = db.scalars(select(AuditEvent).where(AuditEvent.request_id == item.id).order_by(AuditEvent.id))
+    revisions = db.scalars(select(ExceptionRevision).where(
+        ExceptionRevision.request_id == item.id,
+    ).order_by(ExceptionRevision.revision))
     result.update({
+        "proposals": [{"revision": entry.revision, "proposal": entry.proposal} for entry in revisions],
         "reservation_revision": item.reservation_revision, "citations": citations, "outcome": item.outcome,
         "approval_reason": approval.reason if approval else None,
         "approval_expires_at": as_utc(approval.expires_at) if approval and approval.expires_at else None,
@@ -67,7 +78,31 @@ def view(db: Db, item: ExceptionRequest, actor: Actor, current_time: Clock, incl
                      "correlation_id": event.correlation_id}
                     for event in history],
     })
+    if status == "DRAFT":
+        reservation = authorised_reservation(db, actor, item.reservation_reference)
+        if reservation is not None:
+            result["resolution_options"] = ResolutionOptions(
+                total_minor_units=reservation.total_minor_units, currency=reservation.currency,
+            )
     return result
+
+
+def build_proposal(selection, reservation, current_time):
+    if selection is None:
+        return None
+    try:
+        return simulate(selection, reservation, current_time)
+    except ValueError as error:
+        raise fail(422, "INVALID_RESOLUTION", str(error)) from None
+
+
+def check_proposal(db: Db, item: ExceptionRequest, actor: Actor, current_time: Clock, proposal):
+    reservation = authorised_reservation(db, actor, item.reservation_reference)
+    if (reservation is None
+            or not valid_snapshot(db, actor, reservation, item.property_code, item.policy_version_id,
+                                  item.reservation_revision, current_time)
+            or not still_current(proposal, reservation, current_time)):
+        raise fail(409, "PROPOSAL_CHANGED", "The booking or proposed resolution changed. Start a new enquiry.")
 
 
 def deny(db: Db, request: Request, actor: Actor, current_time: Clock):
@@ -103,7 +138,9 @@ def create(payload: DraftInput, request: Request, actor: Actor, db: Db, current_
                                   enquiry.reservation_revision, current_time)):
         raise fail(409, "ENQUIRY_NOT_ACTIONABLE", "Start a new enquiry before requesting an exception review.")
     try:
-        item = create_draft(db, actor, enquiry, reservation, payload.reason, current_time, request.state.correlation_id)
+        proposal = build_proposal(payload.proposal, reservation, current_time)
+        item = create_draft(db, actor, enquiry, reservation, payload.reason, current_time,
+                            request.state.correlation_id, proposal)
         if item is None:
             raise fail(409, "ACTIVE_REQUEST", "An active exception request already exists for this reservation.")
         db.commit()
@@ -122,8 +159,15 @@ def edit(request_id: str, payload: EditInput, request: Request, actor: Actor, db
     require_revision(item, payload.revision)
     if item.status != "DRAFT":
         raise fail(409, "REQUEST_FROZEN", "Only a draft can be edited.")
+    previous = db.get(ExceptionRevision, (item.id, item.revision))
+    proposal = previous.proposal
+    if "proposal" in payload.model_fields_set:
+        reservation = authorised_reservation(db, actor, item.reservation_reference)
+        if reservation is None:
+            deny(db, request, actor, current_time)
+        proposal = build_proposal(payload.proposal, reservation, current_time)
     item.revision += 1
-    db.add(ExceptionRevision(request_id=item.id, revision=item.revision, reason=payload.reason))
+    db.add(ExceptionRevision(request_id=item.id, revision=item.revision, reason=payload.reason, proposal=proposal))
     audit(db, "DRAFT_EDITED", actor.id, current_time, request.state.correlation_id, item)
     db.commit()
     return view(db, item, actor, current_time)
@@ -138,6 +182,9 @@ def submit(request_id: str, payload: RevisionInput, request: Request, actor: Act
     require_revision(item, payload.revision)
     if item.status != "DRAFT":
         raise fail(409, "REQUEST_FROZEN", "This request has already been submitted.")
+    proposal = db.get(ExceptionRevision, (item.id, item.revision)).proposal
+    if proposal is not None:
+        check_proposal(db, item, actor, current_time, proposal)
     item.status = "PENDING_APPROVAL"
     audit(db, "SUBMITTED", actor.id, current_time, request.state.correlation_id, item)
     db.commit()
@@ -158,6 +205,9 @@ def decide_request(request_id: str, payload: ApprovalInput, request: Request, ac
     require_revision(item, payload.revision)
     if item.status != "PENDING_APPROVAL":
         raise fail(409, "REQUEST_NOT_PENDING", "This request is no longer awaiting approval.")
+    proposal = db.get(ExceptionRevision, (item.id, item.revision)).proposal
+    if payload.decision == "approve" and proposal is not None:
+        check_proposal(db, item, actor, current_time, proposal)
     record_decision(db, item, actor, payload.decision, payload.reason, current_time, request.state.correlation_id)
     db.commit()
     return view(db, item, actor, current_time)

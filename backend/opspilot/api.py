@@ -21,6 +21,7 @@ from .models import AuditEvent, Enquiry, LoginSession, Property
 from .policy_api import ModelProvider, router as policy_router
 from .refunds import EXPLANATIONS, Decision
 from .reservation_contract import Reference
+from .resolutions import ResolutionOptions
 from .telemetry import configure, correlated, log_event, span
 
 configure("opspilot-api")
@@ -83,6 +84,7 @@ class EnquiryResult(BaseModel):
     citations: list[Citation] = Field(default_factory=list)
     permitted_next_steps: list[str] = Field(default_factory=list)
     details: DecisionDetails | None = None
+    resolution_options: ResolutionOptions | None = None
 
 
 @app.get("/health")
@@ -153,5 +155,8 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
     next_steps = {Decision.UNDETERMINED: ["manual_review"], Decision.EXCEPTION_REVIEW: ["create_draft"]}
     property_record = db.get(Property, reservation.property_code)
     details = describe(reservation, reviewed, current_time, property_record.timezone if property_record else "UTC")
+    options = ResolutionOptions(total_minor_units=reservation.total_minor_units, currency=reservation.currency) \
+        if decision == Decision.EXCEPTION_REVIEW else None
     return EnquiryResult(enquiry_id=enquiry_id, decision=decision, explanation=EXPLANATIONS[decision],
-                         citations=reviewed.citations, permitted_next_steps=next_steps.get(decision, []), details=details)
+                         citations=reviewed.citations, permitted_next_steps=next_steps.get(decision, []),
+                         details=details, resolution_options=options)

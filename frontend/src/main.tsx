@@ -4,6 +4,7 @@ import { api, message } from './api'
 import { CaseCentre } from './CaseCentre'
 import { DecisionDetails, type DecisionFacts } from './DecisionDetails'
 import { ExceptionWorkflow } from './ExceptionWorkflow'
+import type { ResolutionOptions } from './ResolutionProposal'
 import { PolicyAdmin } from './PolicyAdmin'
 import './styles.css'
 
@@ -13,6 +14,7 @@ type Citation = {
 }
 type Passage = { citation: Citation; passage: string }
 type Enquiry = {
+  resolution_options?: ResolutionOptions | null
   enquiry_id: string | null; decision: string; explanation: string; citations: Citation[]; permitted_next_steps: string[]
   details: DecisionFacts | null
 }

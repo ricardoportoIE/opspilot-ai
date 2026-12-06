@@ -3,7 +3,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from conftest import FIXED_TIME
@@ -191,8 +191,11 @@ def test_concurrent_mcp_replay_and_unacknowledged_job_recovery(test_engine):
             assert recovered.scalar(select(func.count()).select_from(Ticket).where(Ticket.request_id == request_id)) == 1
     finally:
         with Session(test_engine) as db, db.begin():
+            # This committed fixture uses the migration owner and a table lock spanning cleanup.
+            db.execute(text("ALTER TABLE exception_revisions DISABLE TRIGGER immutable_exception_revision"))
             for model in (AuditEvent, Ticket, ExecutionJob, ApprovalDecision, ExceptionRevision):
                 db.execute(delete(model).where(model.request_id == request_id))
+            db.execute(text("ALTER TABLE exception_revisions ENABLE TRIGGER immutable_exception_revision"))
             db.execute(delete(ExceptionRequest).where(ExceptionRequest.id == request_id))
             db.execute(delete(Enquiry).where(Enquiry.id == enquiry_id))
             db.execute(delete(Reservation).where(Reservation.reference == reference))

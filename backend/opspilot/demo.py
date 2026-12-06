@@ -47,11 +47,15 @@ def seed(db: Session, current_time, provider: Provider | None = None):
         if property_code and not db.get(Membership, (user.id, property_code)):
             db.add(Membership(user_id=user.id, property_code=property_code))
     for reference, property_code, rate_plan, status, hours in RESERVATIONS:
-        if not db.get(Reservation, reference):
+        reservation = db.get(Reservation, reference)
+        if reservation is None:
             hours_since_booking = 1 if reference in {"DEMO-NEW", "DEMO-RESTRICTED"} else 24
             db.add(Reservation(reference=reference, property_code=property_code, rate_plan=rate_plan,
                                status=status, confirmed_at=current_time - timedelta(hours=hours_since_booking),
-                               check_in=current_time + timedelta(hours=hours)))
+                               check_in=current_time + timedelta(hours=hours), total_minor_units=24000, currency="GBP"))
+        elif reservation.property_code == property_code and reservation.total_minor_units is None:
+            reservation.total_minor_units = 24000
+            reservation.currency = "GBP"
     db.flush()
     seed_policies(db, current_time, provider or FakeProvider())
     link_booked_policies(db, [reference for reference, *_ in RESERVATIONS])

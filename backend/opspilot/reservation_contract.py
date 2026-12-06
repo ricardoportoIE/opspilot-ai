@@ -16,6 +16,8 @@ class ReservationSnapshot(BaseModel):
     check_in: AwareDatetime
     revision: int
     booked_policy_version: int | None
+    total_minor_units: int | None = None
+    currency: str | None = None
 
 
 class ReservationLookup(BaseModel):

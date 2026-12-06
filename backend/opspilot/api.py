@@ -20,6 +20,7 @@ from .enquiries import Citation, review
 from .mcp_client import ReservationReader, ToolUnavailable, get_reservation_reader
 from .models import AuditEvent, Enquiry, LoginSession, Property
 from .policy_api import ModelProvider, router as policy_router
+from .pms_api import PmsDetails, PmsReader, describe_pms, router as pms_router
 from .refunds import EXPLANATIONS, Decision
 from .reservation_contract import Reference
 from .resolutions import ResolutionOptions
@@ -31,6 +32,7 @@ app.include_router(policy_router)
 app.include_router(approval_router)
 app.include_router(case_router)
 app.include_router(dashboard_router)
+app.include_router(pms_router)
 ALEMBIC_CONFIG = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
 EXPECTED_REVISION = ScriptDirectory.from_config(ALEMBIC_CONFIG).get_current_head()
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -87,6 +89,7 @@ class EnquiryResult(BaseModel):
     permitted_next_steps: list[str] = Field(default_factory=list)
     details: DecisionDetails | None = None
     resolution_options: ResolutionOptions | None = None
+    pms: PmsDetails | None = None
 
 
 @app.get("/health")
@@ -127,7 +130,7 @@ def logout(request: Request, actor: Actor, db: Db):
 
 @app.post("/api/v1/enquiries", response_model=EnquiryResult)
 def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, current_time: Clock,
-            provider: ModelProvider, reader: Reader):
+            provider: ModelProvider, reader: Reader, pms_reader: PmsReader):
     try:
         reservation = reader(actor.id, payload.reservation_reference)
     except ToolUnavailable:
@@ -161,4 +164,4 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
         if decision == Decision.EXCEPTION_REVIEW else None
     return EnquiryResult(enquiry_id=enquiry_id, decision=decision, explanation=EXPLANATIONS[decision],
                          citations=reviewed.citations, permitted_next_steps=next_steps.get(decision, []),
-                         details=details, resolution_options=options)
+                         details=details, resolution_options=options, pms=describe_pms(pms_reader, reservation, actor.role))

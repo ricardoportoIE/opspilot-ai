@@ -30,6 +30,7 @@ RESERVATIONS = (
     ("DEMO-NEW", "YORK", "flexible", "confirmed", 120),
     ("DEMO-RESTRICTED", "YORK", "non_refundable", "confirmed", 72),
     ("DEMO-LEGACY", "YORK", "flexible", "confirmed", 120),
+    ("DEMO-PMS", "YORK", "flexible", "confirmed", 60),
 )
 
 

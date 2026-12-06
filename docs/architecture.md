@@ -6,6 +6,7 @@ OpsPilot AI separates policy retrieval, supervisor decisions and ticket executio
 flowchart LR
     Browser[Staff and supervisor workspace] --> API[FastAPI]
     API --> Read[MCP reservation read]
+    API --> PMS[Read-only PMS connector]
     API --> Evidence[Authorised policy retrieval]
     Evidence --> Model[Structured model assessment]
     API --> PG[(PostgreSQL and pgvector)]
@@ -31,6 +32,10 @@ Submission freezes the request revision. Drafts and pending requests expire afte
 ## Recover work without duplicating tickets
 
 The recorded approval and execution job share a transaction. The worker temporarily claims each due job with a lease. PostgreSQL enforces one active request per reservation and one ticket per approved request. The executor serialises writes by locking the request. If a response is lost or a lease expires, the worker checks the execution key for an existing ticket before trying again. An authorised replay returns the original reference. [Job recovery](../backend/opspilot/worker.py) · [Approval and replay tests](../backend/tests/test_approvals.py)
+
+## Refresh the reservation snapshot
+
+The PMS refresh checks property membership before calling the external service and again before committing the new snapshot. The reservation revision changes when its status or check-in changes. A separate synchronisation sequence guards against an older response replacing a later refresh. The booked policy remains anchored to confirmation. [PMS synchronisation](../backend/opspilot/pms_api.py) · [Provider contract tests](../backend/tests/test_pms.py)
 
 ## Verified scope
 

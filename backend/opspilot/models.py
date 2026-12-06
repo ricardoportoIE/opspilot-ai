@@ -53,6 +53,11 @@ class Reservation(Base):
         "AND length(currency) = 3 AND substr(currency, 1, 1) BETWEEN 'A' AND 'Z' "
         "AND substr(currency, 2, 1) BETWEEN 'A' AND 'Z' AND substr(currency, 3, 1) BETWEEN 'A' AND 'Z')",
         name="valid_reservation_total",
+    ), CheckConstraint(
+        "(pms_source IS NULL AND last_synced_at IS NULL AND pms_sync_sequence = 0) OR "
+        "(pms_source IS NOT NULL AND pms_source IN ('fixture', 'opera_cloud') AND last_synced_at IS NOT NULL "
+        "AND pms_sync_sequence > 0)",
+        name="valid_pms_sync_state",
     ),)
 
     reference: Mapped[str] = mapped_column(String(32), primary_key=True)
@@ -65,6 +70,9 @@ class Reservation(Base):
     booked_policy_version: Mapped[int | None] = mapped_column(ForeignKey("policy_versions.id"), index=True)
     total_minor_units: Mapped[int | None]
     currency: Mapped[str | None] = mapped_column(String(3))
+    pms_source: Mapped[str | None] = mapped_column(String(20))
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    pms_sync_sequence: Mapped[int] = mapped_column(default=0, server_default=text("0"))
 
 
 class Policy(Base):

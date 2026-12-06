@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import uuid4
 
-from fastapi import FastAPI, Request, Response
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, StringConstraints
@@ -10,15 +10,17 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, sign_in, token_digest
 from .enquiries import Citation, review
+from .mcp_client import ReservationReader, ToolUnavailable, get_reservation_reader
 from .models import AuditEvent, Enquiry, LoginSession
 from .policy_api import ModelProvider, router as policy_router
-from .refunds import EXPLANATIONS, Decision, authorised_reservation
+from .refunds import EXPLANATIONS, Decision
+from .reservation_contract import Reference
 
 app = FastAPI(title="OpsPilot AI", version="0.1.0")
 app.include_router(policy_router)
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-Reference = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-zA-Z0-9-]{1,32}$")]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+Reader = Annotated[ReservationReader, Depends(get_reservation_reader)]
 
 
 @app.middleware("http")
@@ -48,7 +50,7 @@ class EnquiryInput(BaseModel):
 
 
 class EnquiryResult(BaseModel):
-    enquiry_id: str
+    enquiry_id: str | None = None
     decision: Decision
     explanation: str
     citations: list[Citation] = Field(default_factory=list)
@@ -93,8 +95,17 @@ def logout(request: Request, actor: Actor, db: Db):
 
 @app.post("/api/v1/enquiries", response_model=EnquiryResult)
 def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, current_time: Clock,
-            provider: ModelProvider):
-    reservation = authorised_reservation(db, actor, payload.reservation_reference)
+            provider: ModelProvider, reader: Reader):
+    try:
+        reservation = reader(actor.id, payload.reservation_reference)
+    except ToolUnavailable:
+        db.add(AuditEvent(actor_id=actor.id, event="RESERVATION_TOOL_UNAVAILABLE",
+                          correlation_id=request.state.correlation_id, occurred_at=current_time))
+        db.commit()
+        return EnquiryResult(
+            decision=Decision.UNDETERMINED, permitted_next_steps=["manual_review"],
+            explanation="The reservation service is temporarily unavailable. Refer this enquiry for manual review.",
+        )
     reviewed = review(db, actor, reservation, payload.question, current_time, provider) if reservation else None
     decision = reviewed.decision if reviewed else Decision.NOT_ACCESSIBLE
     enquiry_id = str(uuid4())

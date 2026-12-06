@@ -8,6 +8,7 @@ from .models import PolicyChunk, PolicyVersion, Reservation, User
 from .policies import RULE_SECTIONS, SearchMode, retrieve, version_for_booking
 from .providers import Evidence, Provider, ProviderFailure
 from .refunds import Decision, decide
+from .reservation_contract import ReservationSnapshot
 
 
 class Citation(BaseModel):
@@ -34,7 +35,7 @@ class Review:
 
 
 def review(
-    db: Session, actor: User, reservation: Reservation, question: str, current_time: datetime,
+    db: Session, actor: User, reservation: Reservation | ReservationSnapshot, question: str, current_time: datetime,
     provider: Provider, mode: SearchMode = "hybrid",
 ) -> Review:
     decision = decide(reservation, current_time)

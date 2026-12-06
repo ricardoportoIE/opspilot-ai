@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from .database import as_utc
 from .models import Membership, Reservation, User
+from .reservation_contract import ReservationSnapshot
 
 
 class Decision(StrEnum):
@@ -34,7 +35,7 @@ def authorised_reservation(db: Session, user: User, reference: str) -> Reservati
     )
 
 
-def decide(reservation: Reservation, current_time: datetime) -> Decision:
+def decide(reservation: Reservation | ReservationSnapshot, current_time: datetime) -> Decision:
     if reservation.status in {"refunded", "completed", "checked_in"}:
         return Decision.NOT_ELIGIBLE
     if reservation.status != "confirmed":

@@ -249,8 +249,14 @@ button {
 
 button:hover { background: var(--primary-hover); }
 button:disabled { opacity: .65; cursor: wait; }
-button.secondary { background: transparent; border-color: #b886b7; }
-button.secondary:hover { background: #523058; }
+button.secondary {
+  color: var(--primary);
+  background: var(--surface-tint);
+  border-color: var(--control-line);
+}
+button.secondary:hover { background: #ead9ef; }
+.app-header button.secondary { color: inherit; background: transparent; border-color: #b886b7; }
+.app-header button.secondary:hover { background: #523058; }
 
 .text-button {
   color: var(--primary);

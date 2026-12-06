@@ -4,9 +4,11 @@ OpsPilot AI is a portfolio project for a fictional UK hotel group. Front-desk st
 
 The project combines retrieval-augmented generation (RAG) with Model Context Protocol (MCP) tools for reservation lookups and approved ticket creation. The workspace uses React and TypeScript. FastAPI, PostgreSQL and pgvector handle the workflow and policy retrieval.
 
-[Watch the 28-second demo](docs/opspilot-demo.webm) · [Follow the walkthrough](docs/runbook.md#walk-through-an-exception) · [Read the evaluation](docs/evaluation.md)
+[Watch the product demo](docs/opspilot-demo.webm) · [Follow the walkthrough](docs/runbook.md#walk-through-an-exception) · [Read the evaluation](docs/evaluation.md)
 
-![OpsPilot AI supervisor workspace showing a synthetic ticket and its audit history](docs/workspace.png)
+The video shows how staff check refund eligibility, refer a case for manual review and submit a simulated resolution for approval. It also covers the operations dashboard, simulated PMS synchronisation and policy preview.
+
+![OpsPilot AI operations dashboard for the York property, showing one open manual case and one recorded decision](docs/workspace.png)
 
 ## Run locally
 

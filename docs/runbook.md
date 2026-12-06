@@ -90,3 +90,16 @@ To connect an OPERA Cloud sandbox, configure the Oracle Hospitality Integration 
 Use the example in `.env.example` for the mapping format. Apply the settings with `docker compose up -d --force-recreate api`. Repeat that command when the access token changes. [Example environment](../.env.example) · [Oracle reservation API specification](https://github.com/oracle/hospitality-api-docs/blob/main/rest-api-specs/property/v1/rsv.json)
 
 The connector reads the current reservation status and arrival date. If the date changes, OpsPilot combines the new date with the existing check-in time in the property's time zone. The local records supply the rate, price, policy version and refund status. If a refresh fails, the workspace shows the previous snapshot and its last synchronisation time, if available. The automated tests use simulated OHIP responses. A configured sandbox is required to verify the hotel's permissions and data.
+
+## Record the product demo
+
+Start with a freshly seeded synthetic demo and keep the simulated model and PMS providers enabled. Use Node.js 24 and run the following commands while Compose is running. The recorder completes the workflows before updating the WebM video and dashboard preview in `docs/`.
+
+```bash
+cd frontend
+npm ci
+npx playwright install chromium
+npm run record-demo
+```
+
+For a separate Compose project, set `OPSPILOT_BASE_URL` to its web address and `OPSPILOT_DEMO_COMPOSE_PROJECT` to its project name so the ticket replay runs against the same demo.

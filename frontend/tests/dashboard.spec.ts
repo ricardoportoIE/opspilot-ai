@@ -1,4 +1,23 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
+
+function labelContrast(button: Locator) {
+  return button.evaluate(element => {
+    function luminance(colour: string) {
+      const [red, green, blue] = Array.from(colour.matchAll(/\d+/g), channel => {
+        const value = Number(channel[0]) / 255
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    }
+
+    const style = getComputedStyle(element)
+    const background = style.backgroundColor === 'rgba(0, 0, 0, 0)'
+      ? getComputedStyle(element.closest('.card')!).backgroundColor
+      : style.backgroundColor
+    const values = [luminance(style.color), luminance(background)]
+    return (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05)
+  })
+}
 
 test('supervisor filters operations metrics to the assigned property and opens the case centre', async ({ page }) => {
   await page.goto('/')
@@ -12,6 +31,13 @@ test('supervisor filters operations metrics to the assigned property and opens t
   await page.getByRole('combobox', { name: 'Property', exact: true }).selectOption('YORK')
   await page.getByRole('combobox', { name: 'Decision period', exact: true }).selectOption('30')
   await expect(page.getByRole('table', { name: 'Property metrics for the last 30 days' })).toBeVisible()
-  await page.getByRole('button', { name: 'Open case centre' }).click()
+  const caseCentre = page.getByRole('button', { name: 'Open case centre' })
+  await expect.poll(() => labelContrast(caseCentre)).toBeGreaterThanOrEqual(4.5)
+  await caseCentre.hover()
+  await caseCentre.evaluate(async element => {
+    await Promise.all(element.getAnimations().map(animation => animation.finished))
+  })
+  expect(await labelContrast(caseCentre)).toBeGreaterThanOrEqual(4.5)
+  await caseCentre.click()
   await expect(page.getByRole('heading', { name: 'Case centre' })).toBeVisible()
 })

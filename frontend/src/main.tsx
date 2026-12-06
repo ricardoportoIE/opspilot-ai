@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useState, type FormEvent } from 'react'
+import { StrictMode, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, message } from './api'
 import { ExceptionWorkflow } from './ExceptionWorkflow'
@@ -31,6 +31,12 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Enquiry>()
   const [passage, setPassage] = useState<Passage>()
+  const [supervisorTab, setSupervisorTab] = useState<'queue' | 'enquiry'>('queue')
+  const dialogue = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    if (passage && !dialogue.current?.open) dialogue.current?.showModal()
+  }, [passage])
 
   useEffect(() => {
     if (!token) return
@@ -47,6 +53,7 @@ function App() {
     setUser(undefined)
     setResult(undefined)
     setPassage(undefined)
+    setSupervisorTab('queue')
     setError('')
   }
 
@@ -103,6 +110,10 @@ function App() {
     }
   }
 
+  const supervisor = user?.role === 'supervisor'
+  const showQueue = supervisor && supervisorTab === 'queue'
+  const showEnquiry = user && user.role !== 'policy_admin' && !showQueue
+
   return <>
     <a className="skip" href="#content">Skip to content</a>
     <header>
@@ -122,7 +133,11 @@ function App() {
       </section>}
       {!user && token && <p role="status">Opening workspace…</p>}
       {user?.role === 'policy_admin' && <PolicyAdmin token={token} />}
-      {user && user.role !== 'policy_admin' && <section className="card">
+      {supervisor && <nav aria-label="Supervisor workspace" className="workspace-nav">
+        <button aria-pressed={showQueue} onClick={() => setSupervisorTab('queue')}>Approval queue</button>
+        <button aria-pressed={!showQueue} onClick={() => setSupervisorTab('enquiry')}>Reservation enquiries</button>
+      </nav>}
+      {showEnquiry && <section className="card">
         <h1>Reservation enquiry</h1>
         <p>Check whether a reservation qualifies for a refund.</p>
         <div className="notice">Local demonstration. Use synthetic references only.</div>
@@ -133,7 +148,7 @@ function App() {
         </form>
       </section>}
       {error && <p role="alert" className="error">{error}</p>}
-      {result && <section className="card result" aria-live="polite">
+      {showEnquiry && result && <section className="card result" aria-live="polite">
         <h2>{labels[result.decision] ?? result.decision}</h2>
         <p>{result.explanation}</p>
         {result.citations.length > 0 && <ul aria-label="Policy citations">
@@ -147,12 +162,17 @@ function App() {
         </ul>}
       </section>}
       {user && user.role !== 'policy_admin' && <ExceptionWorkflow token={token} role={user.role} properties={user.properties}
-        enquiry={result} readPassage={readPassage} />}
-      {passage && <section className="card result" aria-live="polite">
-        <h2>{passage.citation.heading}</h2>
-        <p>{passage.citation.title} · {passage.citation.version}</p>
-        <p className="passage">{passage.passage}</p>
-      </section>}
+        enquiry={showEnquiry ? result : undefined} readPassage={readPassage} showQueue={!!showQueue} />}
+      <dialog ref={dialogue} aria-labelledby="citation-heading" onClose={() => setPassage(undefined)}>
+        {passage && <>
+          <div className="dialog-heading">
+            <h2 id="citation-heading">{passage.citation.heading}</h2>
+            <form method="dialog"><button className="text-button">Close</button></form>
+          </div>
+          <p>{passage.citation.title} · {passage.citation.version}</p>
+          <p className="passage">{passage.passage}</p>
+        </>}
+      </dialog>
     </main>
   </>
 }

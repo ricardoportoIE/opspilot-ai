@@ -42,15 +42,17 @@ const date = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/London', hourCycle: 'h23',
 })
 
-export function ExceptionWorkflow({ token, role, properties, enquiry, readPassage }: {
+export function ExceptionWorkflow({ token, role, properties, enquiry, readPassage, showQueue }: {
   token: string
   role: string
   properties: string[]
   enquiry?: Enquiry
   readPassage: (path: string) => Promise<void>
+  showQueue: boolean
 }) {
   const [item, setItem] = useState<Exception>()
   const [queue, setQueue] = useState<Summary[]>([])
+  const [recent, setRecent] = useState<Summary[]>([])
   const [property, setProperty] = useState('')
   const [queueError, setQueueError] = useState('')
   const [error, setError] = useState('')
@@ -69,6 +71,13 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
       .catch(reason => { if (active) setQueueError(message(reason)) })
     return () => { active = false }
   }, [role, property, token])
+
+  useEffect(() => {
+    let active = true
+    api<Summary[]>('/exception-requests', token).then(result => { if (active) setRecent(result) })
+      .catch(reason => { if (active) setError(message(reason)) })
+    return () => { active = false }
+  }, [token])
 
   useEffect(() => {
     if (!id || !pending) return
@@ -98,6 +107,7 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
     try {
       const updated = await api<Exception>(path, token, { method, body: JSON.stringify(payload) })
       setItem(updated)
+      if (path === '/exception-requests') setRecent(previous => [updated, ...previous].slice(0, 20))
       if (path.endsWith('/decision')) await refreshQueue()
     } catch (reason) {
       setError(message(reason))
@@ -111,7 +121,7 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
     void mutate(path, method, { ...Object.fromEntries(new FormData(event.currentTarget)), ...fields })
   }
 
-  const canDraft = enquiry?.enquiry_id && enquiry.permitted_next_steps.includes('create_draft')
+  const canDraft = enquiry?.enquiry_id && !item && enquiry.permitted_next_steps.includes('create_draft')
   const requestPath = `/exception-requests/${id}`
 
   return <>
@@ -122,8 +132,8 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
         <button disabled={busy}>Create exception draft</button>
       </form>
     </section>}
-    {role === 'supervisor' && <section className="card result">
-      <h2>Approval queue</h2>
+    {showQueue && <section className="card">
+      <h1>Approval queue</h1>
       <div className="queue-controls">
         <label>Property<select value={property} onChange={event => setProperty(event.target.value)}>
           <option value="">All assigned properties</option>
@@ -141,6 +151,15 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
       </ul>
     </section>}
     {error && <p role="alert" className="error">{error}</p>}
+    {!item && !showQueue && recent.length > 0 && <section className="card result">
+      <h2>Your requests</h2>
+      <ul className="records">
+        {recent.map(entry => <li key={entry.id}>
+          <div><strong>{entry.reference}</strong><br />{entry.property_code} · Revision {entry.revision}</div>
+          <button onClick={() => open(entry.id)}>Open {entry.reference}</button>
+        </li>)}
+      </ul>
+    </section>}
     {item && <section className="card result">
       <h2>Exception request for {item.reference}</h2>
       <p role="status"><strong>{statuses[item.status]}</strong>{item.ticket_reference && <> · <span>{item.ticket_reference}</span></>}</p>
@@ -194,6 +213,11 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
           </li>)}
         </ol>
       </details>
+      <div className="actions request-actions">
+        <button className="text-button" onClick={() => open(item.id)}>Refresh status</button>
+        <button className="text-button" onClick={() => setItem(undefined)}>Close request</button>
+      </div>
+      <p className="request-id">Request ID <code>{item.id}</code></p>
     </section>}
   </>
 }

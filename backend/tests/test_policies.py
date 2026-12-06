@@ -79,6 +79,10 @@ def test_indexing_failure_leaves_draft_unavailable_and_publish_is_atomic(client,
     created = client.post("/api/v1/policy-versions", json=draft, headers=admin)
     assert created.status_code == 201
     version_id = created.json()["id"]
+    draft_path = f"/api/v1/policy-versions/{version_id}"
+    updated = dict(draft, title="Reviewed Bath test policy")
+    assert client.patch(draft_path, json=updated, headers=login()).status_code == 403
+    assert client.patch(draft_path, json=updated, headers=admin).json()["title"] == updated["title"]
     publish = f"/api/v1/policy-versions/{version_id}/publish"
     app.dependency_overrides[get_provider] = IndexingUnavailable
     assert client.post(publish, headers=admin).status_code == 503
@@ -89,6 +93,7 @@ def test_indexing_failure_leaves_draft_unavailable_and_publish_is_atomic(client,
     assert client.post(publish, headers=admin).json()["status"] == "published"
     assert db.scalar(query).section_id == "guidance"
     assert client.post(publish, headers=admin).status_code == 409
+    assert client.patch(draft_path, json=draft, headers=admin).json()["detail"]["code"] == "POLICY_IMMUTABLE"
     draft["label"] = "overlap"
     overlap = client.post("/api/v1/policy-versions", json=draft, headers=admin).json()["id"]
     assert client.post(f"/api/v1/policy-versions/{overlap}/publish", headers=admin).status_code == 409

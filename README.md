@@ -2,6 +2,10 @@
 
 OpsPilot AI gives front-desk colleagues at a fictional UK hotel group a consistent way to handle reservation refund enquiries.
 
+[Watch the short demo](docs/opspilot-demo.webm) or [follow the local runbook](docs/runbook.md).
+
+![Supervisor workspace showing a synthetic ticket and request history](docs/workspace.png)
+
 ## Run locally
 
 Use Docker with Compose. Copy `.env.example` to `.env` and run the following from the repository root.
@@ -56,3 +60,5 @@ docker compose exec api python -m opspilot.evals run --provider=fake
 The [recorded evaluation](docs/evaluation.md) compares full-text and hybrid retrieval against 40 labelled synthetic enquiries. Add `--format=json` for per-case results or `--assert-safety` to enforce the scope, tool and abstention checks during a run. The [holdout cases](backend/opspilot/evaldata/holdout-v1.jsonl) have their own results.
 
 The API and worker write structured logs with correlation and trace identifiers. Set `OPSPILOT_TRACE_STDERR=true` to inspect OpenTelemetry spans for the request, model, retrieval, MCP and execution steps. Use the `X-Correlation-ID` header or the authorised request history to follow a case. Request and model content are excluded from the structured logs.
+
+The [architecture decisions](docs/architecture.md) explain versioned retrieval, the approval boundary and idempotent execution. The release was verified locally using Docker Compose. Cloud deployment and live model quality were not measured.

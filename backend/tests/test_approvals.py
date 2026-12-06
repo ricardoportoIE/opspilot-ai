@@ -56,6 +56,9 @@ def test_frozen_revision_and_supervisor_property_scope(client, db, login):
     item = draft(client, staff)
     path = f"/api/v1/exception-requests/{item['id']}"
     assert client.get(path, headers=login("staff.bath")).status_code == 404
+    own = client.get("/api/v1/exception-requests", headers=staff).json()
+    assert item["id"] in {record["id"] for record in own}
+    assert client.get("/api/v1/exception-requests", headers=login("staff.bath")).json() == []
     assert client.patch(path, headers=staff, json={"revision": 1, "reason": "Updated operational reason."}).status_code == 200
     duplicate = client.post("/api/v1/exception-requests", headers=staff, json={
         "enquiry_id": db.get(ExceptionRequest, item["id"]).enquiry_id, "reason": "Second attempt.",

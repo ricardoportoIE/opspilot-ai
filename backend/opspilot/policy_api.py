@@ -16,15 +16,18 @@ router = APIRouter(prefix="/api/v1")
 ModelProvider = Annotated[Provider, Depends(get_provider)]
 
 
-class PolicyDraft(BaseModel):
-    property_code: Annotated[str, StringConstraints(pattern=r"^[A-Z]{1,20}$")]
-    rate_plan: Literal["flexible", "non_refundable"]
+class PolicyContent(BaseModel):
     label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
     visibility: Literal["property", "supervisor"]
     effective_from: AwareDatetime
     effective_until: AwareDatetime | None = None
     markdown: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30_000)]
+
+
+class PolicyDraft(PolicyContent):
+    property_code: Annotated[str, StringConstraints(pattern=r"^[A-Z]{1,20}$")]
+    rate_plan: Literal["flexible", "non_refundable"]
 
 
 class PolicySummary(BaseModel):
@@ -52,6 +55,11 @@ def admin_only(actor: User):
         raise fail(403, "ACCESS_DENIED", "Policy administration requires an authorised account.")
 
 
+def validate_window(payload: PolicyContent):
+    if payload.effective_until and payload.effective_until <= payload.effective_from:
+        raise fail(422, "INVALID_WINDOW", "End the effective window after its start.")
+
+
 @router.get("/policy-versions", response_model=list[PolicySummary])
 def list_versions(actor: Actor, db: Db):
     admin_only(actor)
@@ -62,8 +70,7 @@ def list_versions(actor: Actor, db: Db):
 @router.post("/policy-versions", response_model=PolicySummary, status_code=201)
 def create_draft(payload: PolicyDraft, actor: Actor, db: Db):
     admin_only(actor)
-    if payload.effective_until and payload.effective_until <= payload.effective_from:
-        raise fail(422, "INVALID_WINDOW", "End the effective window after its start.")
+    validate_window(payload)
     if db.get(Property, payload.property_code) is None:
         raise fail(422, "INVALID_PROPERTY", "Select an existing property.")
     policy = db.scalar(select(Policy).where(
@@ -80,6 +87,36 @@ def create_draft(payload: PolicyDraft, actor: Actor, db: Db):
     except IntegrityError:
         db.rollback()
         raise fail(409, "POLICY_CONFLICT", "The policy changed or this version label is already in use.") from None
+    return summary(version, policy)
+
+
+@router.get("/policy-versions/{version_id}")
+def read_version(version_id: int, actor: Actor, db: Db):
+    admin_only(actor)
+    version = db.get(PolicyVersion, version_id)
+    if version is None:
+        raise inaccessible()
+    policy = db.get(Policy, version.policy_id)
+    return {**summary(version, policy).model_dump(), "markdown": version.markdown}
+
+
+@router.patch("/policy-versions/{version_id}", response_model=PolicySummary)
+def edit_version(version_id: int, payload: PolicyContent, actor: Actor, db: Db):
+    admin_only(actor)
+    validate_window(payload)
+    version = db.scalar(select(PolicyVersion).where(PolicyVersion.id == version_id).with_for_update())
+    if version is None:
+        raise inaccessible()
+    if version.status != "draft":
+        raise fail(409, "POLICY_IMMUTABLE", "Create a new draft to correct a published policy.")
+    policy = db.get(Policy, version.policy_id)
+    for field, value in payload.model_dump().items():
+        setattr(version, field, value)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise fail(409, "POLICY_CONFLICT", "The version label is already in use for this policy.") from None
     return summary(version, policy)
 
 

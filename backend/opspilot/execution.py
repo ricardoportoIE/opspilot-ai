@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from .approvals import audit, lock_request, valid_snapshot
 from .database import as_utc
-from .models import ApprovalDecision, ExceptionRequest, ExecutionJob, Membership, Reservation, Ticket, User
+from .models import ApprovalDecision, ExceptionRequest, ExceptionRevision, ExecutionJob, Membership, Reservation, Ticket, User
+from .resolutions import still_current
 
 Identifier = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$")]
 Revision = Annotated[int, Field(strict=True, ge=1)]
@@ -49,6 +50,9 @@ def live_conditions(
     if reservation is None or not valid_snapshot(db, requester, reservation, item.property_code, item.policy_version_id,
                                                  item.reservation_revision, current_time):
         return "RESERVATION_OR_POLICY_CHANGED", current_time
+    revision = db.get(ExceptionRevision, (item.id, approval.revision))
+    if revision is None or not still_current(revision.proposal, reservation, current_time):
+        return "PROPOSAL_CHANGED", current_time
     return None, current_time
 
 

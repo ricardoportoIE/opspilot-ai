@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, message } from './api'
+import { ResolutionProposal, proposalDescription, readProposal, type Proposal, type ResolutionOptions } from './ResolutionProposal'
 
 type Summary = {
   id: string
@@ -18,8 +19,11 @@ type Exception = Summary & {
   outcome: string | null
   citations: Citation[]
   history: { event: string; occurred_at: string; revision: number }[]
+  proposal: Proposal | null
+  proposals: { revision: number; proposal: Proposal | null }[]
+  resolution_options?: ResolutionOptions
 }
-type Enquiry = { enquiry_id: string | null; permitted_next_steps: string[] }
+type Enquiry = { enquiry_id: string | null; permitted_next_steps: string[]; resolution_options?: ResolutionOptions | null }
 
 const statuses: Record<string, string> = {
   DRAFT: 'Draft',
@@ -35,6 +39,7 @@ const outcomes: Record<string, string> = {
   APPROVAL_EXPIRED: 'The approval expired before execution.',
   AUTHORISATION_CHANGED: 'The requester or supervisor no longer has the required access.',
   RESERVATION_OR_POLICY_CHANGED: 'The reservation or its applicable policy changed.',
+  PROPOSAL_CHANGED: 'The proposed resolution no longer matches the reservation.',
   EXECUTION_DENIED: 'The ticket executor could not verify the approval.',
   EXECUTION_ATTEMPTS_EXHAUSTED: 'Ticket creation failed after three attempts.',
 }
@@ -118,7 +123,10 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
 
   function submitForm(event: FormEvent<HTMLFormElement>, path: string, method: 'POST' | 'PATCH', fields: object) {
     event.preventDefault()
-    void mutate(path, method, { ...Object.fromEntries(new FormData(event.currentTarget)), ...fields })
+    const form = new FormData(event.currentTarget)
+    const proposal = form.has('proposal_kind') ? { proposal: readProposal(form) ?? null } : {}
+    const decision = form.has('decision') ? { decision: form.get('decision') } : {}
+    void mutate(path, method, { reason: form.get('reason'), ...decision, ...proposal, ...fields })
   }
 
   const canDraft = enquiry?.enquiry_id && !item && enquiry.permitted_next_steps.includes('create_draft')
@@ -129,6 +137,7 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
       <h2>Request a supervisor review</h2>
       <form onSubmit={event => submitForm(event, '/exception-requests', 'POST', { enquiry_id: enquiry.enquiry_id })}>
         <label>Reason for the exception<textarea name="reason" maxLength={1000} required /></label>
+        {enquiry.resolution_options && <ResolutionProposal options={enquiry.resolution_options} />}
         <button disabled={busy}>Create exception draft</button>
       </form>
     </section>}
@@ -170,6 +179,7 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
         <div><dt>Property</dt><dd>{item.property_code}</dd></div>
         <div><dt>Revision</dt><dd>{item.revision}</dd></div>
         <div><dt>Reason for review</dt><dd>{item.reason}</dd></div>
+        <div><dt>Simulated resolution</dt><dd>{proposalDescription(item.proposal)}</dd></div>
         {item.approval_reason && <div><dt>Supervisor’s reason</dt><dd>{item.approval_reason}</dd></div>}
         {['DRAFT', 'PENDING_APPROVAL'].includes(item.status) && <div>
           <dt>Request expires</dt><dd>{date.format(new Date(item.expires_at))}</dd>
@@ -189,6 +199,7 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
         <form key={`${item.id}:${item.revision}`} onSubmit={event =>
           submitForm(event, requestPath, 'PATCH', { revision: item.revision })}>
           <label>Edit reason<textarea name="reason" defaultValue={item.reason} maxLength={1000} required /></label>
+          {item.resolution_options && <ResolutionProposal options={item.resolution_options} proposal={item.proposal} />}
           <div className="actions">
             <button disabled={busy}>Save revision</button>
             <button type="button" disabled={busy} onClick={() => {
@@ -208,6 +219,12 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
         <label>Reason for the decision<textarea name="reason" maxLength={1000} required /></label>
         <button disabled={busy}>Record decision</button>
       </form>}
+      <details>
+        <summary>Resolution revisions</summary>
+        <ol>{item.proposals.map(entry => <li key={entry.revision}>
+          Revision {entry.revision} · {proposalDescription(entry.proposal)}
+        </li>)}</ol>
+      </details>
       <details>
         <summary>Request history</summary>
         <ol>

@@ -49,7 +49,7 @@ def is_expired(request: ExceptionRequest, current_time: datetime) -> bool:
 
 def create_draft(
     db: Session, actor: User, enquiry: Enquiry, reservation: Reservation, reason: str,
-    current_time: datetime, correlation_id: str,
+    current_time: datetime, correlation_id: str, proposal: dict | None = None,
 ) -> ExceptionRequest | None:
     active = db.scalar(select(ExceptionRequest).where(
         ExceptionRequest.reservation_reference == reservation.reference, ExceptionRequest.status.in_(ACTIVE_REQUESTS)
@@ -67,7 +67,7 @@ def create_draft(
     )
     db.add(request)
     db.flush()
-    db.add(ExceptionRevision(request_id=request.id, revision=request.revision, reason=reason))
+    db.add(ExceptionRevision(request_id=request.id, revision=request.revision, reason=reason, proposal=proposal))
     audit(db, "DRAFT_CREATED", actor.id, current_time, correlation_id, request)
     return request
 

@@ -62,3 +62,7 @@ Before a local rollback, back up PostgreSQL. Apply the Alembic downgrade to the 
 ## Use a different model provider
 
 The walkthrough uses the simulated provider from `.env.example`. For an OpenAI trial, set `OPSPILOT_PROVIDER=openai` and `OPENAI_API_KEY` in `.env`. Seed a fresh demo database for that provider so the published policies use its embeddings. The chat and embedding models can be configured separately. The [published results](evaluation.md) cover the simulated provider.
+
+## Simulate a resolution
+
+An exception draft can carry a simulated full or partial refund, travel credit or reschedule. Full refunds use the verified booking total. Monetary options require a known booking price and currency. Request revisions retain the proposal that was reviewed, and OpsPilot checks it again before creating a synthetic ticket. It does not update the booking or move funds.

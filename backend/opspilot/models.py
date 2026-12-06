@@ -47,6 +47,13 @@ class LoginSession(Base):
 
 class Reservation(Base):
     __tablename__ = "reservations"
+    __table_args__ = (CheckConstraint(
+        "(total_minor_units IS NULL AND currency IS NULL) OR "
+        "(total_minor_units IS NOT NULL AND currency IS NOT NULL AND total_minor_units BETWEEN 1 AND 99999999 "
+        "AND length(currency) = 3 AND substr(currency, 1, 1) BETWEEN 'A' AND 'Z' "
+        "AND substr(currency, 2, 1) BETWEEN 'A' AND 'Z' AND substr(currency, 3, 1) BETWEEN 'A' AND 'Z')",
+        name="valid_reservation_total",
+    ),)
 
     reference: Mapped[str] = mapped_column(String(32), primary_key=True)
     property_code: Mapped[str] = mapped_column(ForeignKey("properties.code"), index=True)
@@ -56,6 +63,8 @@ class Reservation(Base):
     check_in: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revision: Mapped[int] = mapped_column(default=1)
     booked_policy_version: Mapped[int | None] = mapped_column(ForeignKey("policy_versions.id"), index=True)
+    total_minor_units: Mapped[int | None]
+    currency: Mapped[str | None] = mapped_column(String(3))
 
 
 class Policy(Base):
@@ -169,6 +178,7 @@ class ExceptionRevision(Base):
     request_id: Mapped[str] = mapped_column(ForeignKey("exception_requests.id"), primary_key=True)
     revision: Mapped[int] = mapped_column(primary_key=True)
     reason: Mapped[str] = mapped_column(String(1000))
+    proposal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))
 
 
 class ApprovalDecision(Base):

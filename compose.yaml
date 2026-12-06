@@ -20,7 +20,8 @@ services:
       DATABASE_URL: &database_url postgresql+psycopg://opspilot:${POSTGRES_PASSWORD:-opspilot-local}@db/opspilot_demo
       OPSPILOT_DEMO: ${OPSPILOT_DEMO:-true}
       OPSPILOT_PROVIDER: ${OPSPILOT_PROVIDER:-fake}
-      OPSPILOT_MCP_TIMEOUT_SECONDS: &mcp_timeout ${OPSPILOT_MCP_TIMEOUT_SECONDS:-5}
+      OPSPILOT_MCP_TIMEOUT_SECONDS: &mcp_timeout ${OPSPILOT_MCP_TIMEOUT_SECONDS:-10}
+      OPSPILOT_TRACE_STDERR: &trace_stderr ${OPSPILOT_TRACE_STDERR:-false}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4.1-mini}
       OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
@@ -37,6 +38,7 @@ services:
     environment:
       DATABASE_URL: *database_url
       OPSPILOT_MCP_TIMEOUT_SECONDS: *mcp_timeout
+      OPSPILOT_TRACE_STDERR: *trace_stderr
     command: ["python", "-m", "opspilot.worker"]
     depends_on:
       - api

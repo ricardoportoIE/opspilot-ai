@@ -1,4 +1,3 @@
-import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -13,10 +12,10 @@ from .database import engine, now
 from .execution import TicketResult, existing_ticket
 from .mcp_client import ToolUnavailable, write_ticket
 from .models import ApprovalDecision, ExecutionJob
+from .telemetry import configure, correlated, log_event, span
 
 MAX_ATTEMPTS = 3
 CLAIM_LIFETIME = timedelta(seconds=30)
-logger = logging.getLogger("opspilot.worker")
 
 
 @dataclass(frozen=True)
@@ -97,23 +96,27 @@ def process_next():
         claim = claim_job(db, now())
     if claim is None:
         return False
-    try:
-        result = write_ticket(claim.request_id, claim.revision, claim.execution_key)
-    except ToolUnavailable:
-        result = None
-    with Session(engine) as db:
-        finish_job(db, claim, result, now())
+    with correlated(claim.correlation_id), span("execution.job") as trace_span:
+        try:
+            result = write_ticket(claim.request_id, claim.revision, claim.execution_key)
+        except ToolUnavailable:
+            result = None
+        with Session(engine) as db:
+            finish_job(db, claim, result, now())
+        outcome = result.status if result else "TOOL_RESPONSE_UNAVAILABLE"
+        trace_span.set_attribute("opspilot.outcome", outcome)
+        log_event("execution_job", outcome=outcome)
     return True
 
 
 def main():
-    logging.basicConfig(level=logging.INFO)
+    configure("opspilot-worker")
     while True:
         try:
             if process_next():
                 continue
         except SQLAlchemyError:
-            logger.warning("Execution store temporarily unavailable")
+            log_event("execution_store_unavailable")
         time.sleep(1)
 
 

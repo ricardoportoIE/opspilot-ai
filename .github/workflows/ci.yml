@@ -26,5 +26,13 @@ jobs:
         working-directory: frontend
       - run: npx playwright install --with-deps chromium && npm test
         working-directory: frontend
+      - name: Labelled enquiry evaluation
+        run: docker compose exec -T api python -m opspilot.evals run --provider=fake --format=json --assert-safety > evaluation.json
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: enquiry-evaluation
+          path: evaluation.json
+          if-no-files-found: ignore
       - if: failure()
         run: docker compose logs --no-color

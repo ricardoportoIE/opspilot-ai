@@ -46,3 +46,13 @@ The [official MCP Python SDK](https://py.sdk.modelcontextprotocol.io/client/tran
 3. Return to the request and verify its ticket reference and history. The local worker claims the approved job, rechecks live access and reservation details, and runs the executor-only MCP tool.
 
 Drafts and pending requests expire after 48 hours. An approval expires after 24 hours. Tickets use a database-enforced request key. Recovery after a lost response checks for the original ticket before another attempt. The demo creates synthetic tickets.
+
+## Evaluation and diagnostics
+
+```bash
+docker compose exec api python -m opspilot.evals run --provider=fake
+```
+
+The [recorded evaluation](docs/evaluation.md) compares full-text and hybrid retrieval against 40 labelled synthetic enquiries. Add `--format=json` for per-case results or `--assert-safety` to enforce the scope, tool and abstention checks during a run. The [holdout cases](backend/opspilot/evaldata/holdout-v1.jsonl) have their own results.
+
+The API and worker write structured logs with correlation and trace identifiers. Set `OPSPILOT_TRACE_STDERR=true` to inspect OpenTelemetry spans for the request, model, retrieval, MCP and execution steps. Use the `X-Correlation-ID` header or the authorised request history to follow a case. Request and model content are excluded from the structured logs.

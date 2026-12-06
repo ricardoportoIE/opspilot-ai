@@ -1,0 +1,20 @@
+[project]
+name = "opspilot"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "alembic==1.18.4",
+    "fastapi==0.135.1",
+    "psycopg[binary]==3.3.3",
+    "sqlalchemy==2.0.48",
+    "tzdata==2026.1",
+    "uvicorn==0.41.0",
+]
+
+[dependency-groups]
+dev = ["httpx==0.28.1", "pytest==9.0.2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-p no:cacheprovider"

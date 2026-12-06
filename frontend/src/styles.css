@@ -1,0 +1,49 @@
+:root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  line-height: 1.5;
+  color: #172635;
+  background: #edf2f4;
+  font-synthesis: none;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  background: #132d39;
+  color: #fff;
+  padding: .8rem max(1.25rem, calc((100% - 70rem) / 2));
+}
+.brand, .session { display: flex; align-items: center; gap: .75rem; }
+.brand { font-weight: 750; letter-spacing: -.025em; font-size: 1.2rem; }
+.mark { background: #a7e4c9; color: #132d39; padding: .2rem .55rem; border-radius: .35rem; }
+.session { font-size: .9rem; }
+main { width: min(100% - 2rem, 42rem); margin: clamp(2rem, 6vw, 5rem) auto; }
+.card { background: #fff; padding: clamp(1.25rem, 4vw, 2.5rem); border: 1px solid #d5e0e5; border-radius: .8rem; }
+h1, h2 { line-height: 1.2; margin: 0 0 .75rem; letter-spacing: -.035em; }
+h1 { font-size: clamp(1.8rem, 5vw, 2.65rem); }
+p { margin: 0 0 1.2rem; }
+p:last-child { margin-bottom: 0; }
+form { display: grid; gap: 1.05rem; }
+label { display: grid; gap: .35rem; font-weight: 650; }
+input, textarea, select {
+  width: 100%; padding: .7rem .8rem; color: inherit; background: #fcfdff;
+  border: 1px solid #778b95; border-radius: .35rem; font: inherit; font-weight: 400;
+}
+textarea { min-height: 5rem; resize: vertical; }
+button {
+  justify-self: start; background: #155750; color: #fff; padding: .65rem 1rem; border-radius: .35rem;
+  border: 1px solid transparent; font: inherit; font-weight: 650; cursor: pointer;
+}
+button:hover { background: #123f3d; }
+button:disabled { opacity: .65; cursor: wait; }
+button.secondary { background: transparent; border-color: #9eb4bf; }
+:focus-visible { outline: 3px solid #bf6400; outline-offset: 3px; }
+.notice { margin-bottom: 1.2rem; padding: .65rem .85rem; background: #fff5dc; border-left: 3px solid #a75918; }
+.error { margin-top: 1rem; padding: .65rem .85rem; background: #fceae7; color: #741f1f; }
+.result { margin-top: 1rem; border-left: 4px solid #155750; }
+.skip { position: absolute; transform: translateY(-200%); background: white; padding: .6rem; }
+.skip:focus { transform: translateY(0); }

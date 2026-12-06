@@ -2,7 +2,7 @@ import { StrictMode, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, message } from './api'
 import { CaseCentre } from './CaseCentre'
-import { DecisionDetails, type DecisionFacts } from './DecisionDetails'
+import { DecisionDetails, type DecisionFacts, type PmsDetails } from './DecisionDetails'
 import { ExceptionWorkflow } from './ExceptionWorkflow'
 import { OperationsDashboard } from './OperationsDashboard'
 import type { ResolutionOptions } from './ResolutionProposal'
@@ -18,7 +18,9 @@ type Enquiry = {
   resolution_options?: ResolutionOptions | null
   enquiry_id: string | null; decision: string; explanation: string; citations: Citation[]; permitted_next_steps: string[]
   details: DecisionFacts | null
+  pms: PmsDetails | null
 }
+type EnquiryInput = { reservation_reference: string; question: string }
 
 const labels: Record<string, string> = {
   STANDARD_ELIGIBLE: 'Eligible for a standard refund',
@@ -39,6 +41,8 @@ function App() {
   const [passage, setPassage] = useState<Passage>()
   const [workspaceTab, setWorkspaceTab] = useState<'home' | 'enquiry' | 'cases' | 'operations'>('home')
   const dialogue = useRef<HTMLDialogElement>(null)
+  const lastEnquiry = useRef<EnquiryInput>(null)
+  const sessionToken = useRef(token)
 
   useEffect(() => {
     if (passage && !dialogue.current?.open) dialogue.current?.showModal()
@@ -54,6 +58,8 @@ function App() {
   }, [token])
 
   function signOut() {
+    sessionToken.current = ''
+    lastEnquiry.current = null
     sessionStorage.removeItem('opspilot-session')
     setToken('')
     setUser(undefined)
@@ -82,6 +88,7 @@ function App() {
         method: 'POST', body: JSON.stringify(form),
       })
       sessionStorage.setItem('opspilot-session', session.token)
+      sessionToken.current = session.token
       setToken(session.token)
     } catch (reason) {
       setError(message(reason))
@@ -96,13 +103,40 @@ function App() {
     setResult(undefined)
     setPassage(undefined)
     setBusy(true)
-    const form = Object.fromEntries(new FormData(event.currentTarget))
+    const form = new FormData(event.currentTarget)
+    const payload = {
+      reservation_reference: String(form.get('reservation_reference')).trim(),
+      question: String(form.get('question')),
+    }
     try {
-      setResult(await api<Enquiry>('/enquiries', token, { method: 'POST', body: JSON.stringify(form) }))
+      const decision = await api<Enquiry>('/enquiries', token, { method: 'POST', body: JSON.stringify(payload) })
+      if (sessionToken.current === token) {
+        lastEnquiry.current = payload
+        setResult(decision)
+      }
     } catch (reason) {
       setError(message(reason))
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function refreshFromPms() {
+    const payload = lastEnquiry.current
+    if (!result?.pms?.can_refresh || !payload || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/pms/reservations/${encodeURIComponent(payload.reservation_reference)}/refresh`, token, { method: 'POST' })
+      if (sessionToken.current !== token) return
+      setResult(undefined)
+      setPassage(undefined)
+      const decision = await api<Enquiry>('/enquiries', token, { method: 'POST', body: JSON.stringify(payload) })
+      if (sessionToken.current === token) setResult(decision)
+    } catch (reason) {
+      if (sessionToken.current === token) setError(message(reason))
+    } finally {
+      if (sessionToken.current === token) setBusy(false)
     }
   }
 
@@ -179,7 +213,7 @@ function App() {
       {showEnquiry && result && <section className="card result" data-decision={result.decision} aria-live="polite">
         <h2>{labels[result.decision] ?? result.decision}</h2>
         <p>{result.explanation}</p>
-        {result.details && <DecisionDetails facts={result.details} />}
+        {result.details && <DecisionDetails facts={result.details} pms={result.pms} busy={busy} onRefresh={refreshFromPms} />}
         {result.citations.length > 0 && <ul aria-label="Policy citations">
           {result.citations.map(item => {
             const path = `/policies/${item.version_id}/sections/${item.section_id}`

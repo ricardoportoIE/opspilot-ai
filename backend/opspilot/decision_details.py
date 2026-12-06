@@ -25,7 +25,7 @@ BLOCKED_STATES = {
 RATE_LABELS = {"flexible": "Flexible", "non_refundable": "Non-refundable"}
 STATUS_LABELS = {
     "confirmed": "Confirmed", "refunded": "Refunded", "completed": "Completed", "checked_in": "Checked in",
-    "provisional": "Provisional",
+    "provisional": "Provisional", "cancelled": "Cancelled", "no_show": "No-show",
 }
 
 

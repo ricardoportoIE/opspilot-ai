@@ -18,6 +18,8 @@ class ReservationSnapshot(BaseModel):
     booked_policy_version: int | None
     total_minor_units: int | None = None
     currency: str | None = None
+    pms_source: Literal["fixture", "opera_cloud"] | None = None
+    last_synced_at: AwareDatetime | None = None
 
 
 class ReservationLookup(BaseModel):

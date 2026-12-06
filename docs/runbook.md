@@ -65,8 +65,16 @@ The walkthrough uses the simulated provider from `.env.example`. For an OpenAI t
 
 ## Simulate a resolution
 
-An exception draft can carry a simulated full or partial refund, travel credit or reschedule. Full refunds use the verified booking total. Monetary options require a known booking price and currency. Request revisions retain the proposal that was reviewed, and OpsPilot checks it again before creating a synthetic ticket. It does not update the booking or move funds.
+An exception draft can carry a simulated full or partial refund, travel credit or reschedule. Full refunds use the verified booking total. Monetary options require a known booking price and currency. Request revisions retain the proposal that was reviewed, and OpsPilot checks it again before recording the outcome in a synthetic ticket.
 
 ## Review operations metrics
 
 Supervisors can open the Operations dashboard and filter by an assigned property and a seven-day or thirty-day period. Open and overdue counts are the current manual case backlog. A case becomes overdue at 24 hours, including time spent waiting for information. The mean decision time covers manual case resolutions and supervisor approvals or rejections recorded in the selected period, measured from case opening or exception request creation.
+
+## Synchronise a reservation with the PMS
+
+In the local demo, sign in as `supervisor.york`, check `DEMO-PMS` and select **Refresh from PMS**. The simulated connection returns an earlier arrival date. The new enquiry shows the outcome against the booked policy and the time of the successful refresh.
+
+To use an OPERA Cloud sandbox, set `OPSPILOT_PMS_PROVIDER=opera_cloud`, `OPSPILOT_OHIP_BASE_URL` to the HTTPS OHIP gateway origin, `OPSPILOT_OHIP_APP_KEY` to the sandbox application key and `OPSPILOT_OHIP_ACCESS_TOKEN` to a current access token. Set `OPSPILOT_OHIP_HOTELS` to a JSON object mapping local property codes to hotel IDs and existing local reservation references to OHIP reservation IDs. Use one OHIP hotel per local property and keep credentials in local environment configuration. Recreate the API container when the access token changes. See the [OHIP reservation request](https://www.postman.com/hospitalityapis/oracle-hospitality-apis/request/ypetqqd/retrieve-reservation-details-by-id) and [Oracle's reservation schema](https://github.com/oracle/hospitality-api-docs/blob/main/rest-api-specs/property/v1/rsv.json).
+
+The connector reads the current reservation status and arrival date. For a changed date it uses the reservation's existing local check-in time in the property's configured time zone. OpsPilot uses its local records for the rate, price, booked policy and refunds. After an unsuccessful refresh, the workspace shows the last verified snapshot and its timestamp. Use a configured sandbox to verify tenant-specific permissions and data.

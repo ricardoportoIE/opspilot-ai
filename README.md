@@ -1,64 +1,71 @@
 # OpsPilot AI
 
-OpsPilot AI gives front-desk colleagues at a fictional UK hotel group a consistent way to handle reservation refund enquiries.
+OpsPilot AI helps front-desk colleagues at a fictional UK hotel group answer refund enquiries. It cites the policy version that applied when the reservation was made and lets staff send an exception to a supervisor. A valid approval can produce a single synthetic ticket with an audit history.
 
-[Watch the short demo](docs/opspilot-demo.webm) or [follow the local runbook](docs/runbook.md).
+The project combines retrieval-augmented generation (RAG) with Model Context Protocol (MCP) tools for reservation lookups and approved ticket creation. The workspace uses React and TypeScript. FastAPI, PostgreSQL and pgvector handle the workflow and policy retrieval.
 
-![OpsPilot AI workspace showing a synthetic ticket and request history](docs/workspace.png)
+[Watch the 28-second demo](docs/opspilot-demo.webm) · [Follow the walkthrough](docs/runbook.md#walk-through-an-exception) · [Read the evaluation](docs/evaluation.md)
+
+![OpsPilot AI supervisor workspace showing a synthetic ticket and its audit history](docs/workspace.png)
 
 ## Run locally
 
-Use Docker with Compose. Copy `.env.example` to `.env` and run the following from the repository root.
+Start Docker with Compose. From the repository root, copy `.env.example` to `.env` with `cp .env.example .env` in Bash or `Copy-Item .env.example .env` in PowerShell. The default configuration uses synthetic data and a simulated model provider.
 
 ```bash
-docker compose up --build -d
-docker compose exec api alembic upgrade head
-docker compose exec api python -m opspilot.demo seed
+docker compose up --build -d --wait
+docker compose exec -T api alembic upgrade head
+docker compose exec -T api python -m opspilot.demo seed
 ```
 
-Open [the workspace](http://127.0.0.1:5177). Sign in as `staff.york` with `opspilot-demo` and enter `DEMO-FLEX`, `DEMO-EXCEPTION` or `DEMO-REFUNDED`. All accounts and reservations are synthetic.
+Open [the workspace](http://127.0.0.1:5177). Sign in as `staff.york` with the demo password `opspilot-demo`. The seed command lists the other accounts and reservation references. Use [the runbook](docs/runbook.md) for the full staff and supervisor walkthrough, replay and reset.
 
-Sign in as `staff.bath` and enter `DEMO-FLEX` to verify that the reservation is unavailable. The seed command lists the supervisor and policy administration accounts.
+| Try this | Expected result |
+|---|---|
+| Compare `DEMO-FLEX` and `DEMO-NEW` as `staff.york` | Each eligible enquiry cites the policy version that applied at booking. |
+| Look up `DEMO-FLEX` as `staff.bath` | The lookup returns a generic unavailable message. |
+| Look up `DEMO-LEGACY` | The result requires manual review because the reservation has no booked policy version. |
+| Submit an exception for `DEMO-EXCEPTION` and approve it as `supervisor.york` | The worker creates a ticket. Replaying the job returns the same reference. |
 
-## Verification
+## Evaluation results
+
+On 6 December 2026, both retrieval modes ran against the same 40 labelled synthetic enquiries using the simulated provider.
+
+| Measure | Full-text search | Hybrid search |
+|---|---:|---:|
+| Enquiries matching the expected outcome | 32/40 | 40/40 |
+| Labelled enquiries with evidence retrieved in the top five | 10/18 | 18/18 |
+| Correct decisions to abstain | 15/15 | 15/15 |
+| Observed scope violations | 0 | 0 |
+
+The [evaluation report](docs/evaluation.md) defines the measures, lists individual misses and reports the ten holdout cases separately. The coverage is limited to the synthetic enquiry set. Live model quality and production performance remain unmeasured.
+
+## Review the implementation
+
+- **Policy evidence.** The reservation keeps the booked version. Retrieval and citation requests enforce property access and policy visibility. [Policy retrieval and publication](backend/opspilot/policies.py)
+- **Supervisor approval.** Submission freezes the request revision. An authorised supervisor records the decision, and the executor rechecks access, expiry and the reservation before writing a ticket. [Approval API](backend/opspilot/approval_api.py) · [Ticket executor](backend/opspilot/execution.py)
+- **Retry and replay.** PostgreSQL enforces one ticket per approved request. The integration tests exercise concurrent execution and worker recovery with the same execution key. [Worker](backend/opspilot/worker.py) · [PostgreSQL integration tests](backend/tests/test_approvals.py)
+
+The [architecture notes](docs/architecture.md) describe the service boundaries and explain the design decisions. The local API also exposes [interactive API documentation](http://127.0.0.1:8017/docs).
+
+## Reproduce the checks
+
+Run the PostgreSQL suite and evaluation from the repository root after migration and seeding. Adjust the test connection URL if you change the demo database password.
 
 ```bash
-docker compose exec api pytest
-docker compose exec -e TEST_DATABASE_URL=postgresql+psycopg://opspilot:opspilot-local@db/opspilot_demo api pytest
+docker compose exec -T api alembic check
+docker compose exec -T -e TEST_DATABASE_URL=postgresql+psycopg://opspilot:opspilot-local@db/opspilot_demo api pytest
+docker compose exec -T api python -m opspilot.evals run --provider=fake --assert-safety
+```
+
+For browser tests, use Node.js 24 and run the following commands while Compose is running.
+
+```bash
 cd frontend
 npm ci
+npm run build
 npx playwright install chromium
 npm test
 ```
 
-Adjust the PostgreSQL test URL if you changed the local demo password. The [local API](http://127.0.0.1:8017) exposes `/health` for liveness and `/ready` for migration readiness.
-
-## Policy evidence
-
-Open the citation under the eligibility decision to inspect the exact passage and booked version. Compare `DEMO-FLEX` (superseded version) with `DEMO-NEW` (current version). `DEMO-LEGACY` requires manual review. `DEMO-RESTRICTED` produces citations only for an assigned supervisor.
-
-The policy administrator can create Markdown drafts and publish complete versions. Use headings such as `## Supervisor review [exception-review]`. A decision clause must match the supported wording for the rate plan. Examples are available in [the demo policies](backend/opspilot/demo_policies.py) and [the clause definitions](backend/opspilot/policies.py). Effective windows use inclusive starts and exclusive ends.
-
-Retrieval scopes candidates by property, rate, visibility and the booked version before ranking. PostgreSQL full-text and pgvector cosine rankings are combined. The fake provider is the default. To use OpenAI, configure the separate chat and embedding models in `.env` and seed a fresh demo database for that provider. The embedding index uses 128 dimensions and tracks its model. Published policy text and chunks are immutable. If the evidence or provider fails, the workflow returns manual review.
-
-The [official MCP Python SDK](https://py.sdk.modelcontextprotocol.io/client/transports/) runs a local stdio subprocess for each enquiry. The API supplies the signed-in user from its trusted session. The tool accepts only a reservation reference and checks the user's live role and membership again. A timeout returns manual review without persisting an actionable enquiry.
-
-## Supervisor review
-
-1. As `staff.york`, look up `DEMO-EXCEPTION`, open the evidence, enter a reason and create a draft. Submit the revision for approval.
-2. In a separate browser session, sign in as `supervisor.york`. Open the request from the approval queue, inspect the frozen reason and policy, then record a decision with a reason.
-3. Return to the request and verify its ticket reference and history. The local worker claims the approved job, rechecks live access and reservation details, and runs the executor-only MCP tool.
-
-Drafts and pending requests expire after 48 hours. An approval expires after 24 hours. Tickets use a database-enforced request key. Recovery after a lost response checks for the original ticket before another attempt. The demo creates synthetic tickets.
-
-## Evaluation and diagnostics
-
-```bash
-docker compose exec api python -m opspilot.evals run --provider=fake
-```
-
-The [recorded evaluation](docs/evaluation.md) compares full-text and hybrid retrieval against 40 labelled synthetic enquiries. Add `--format=json` for per-case results or `--assert-safety` to enforce the scope, tool and abstention checks during a run. The [holdout cases](backend/opspilot/evaldata/holdout-v1.jsonl) have their own results.
-
-The API and worker write structured logs with correlation and trace identifiers. Set `OPSPILOT_TRACE_STDERR=true` to inspect OpenTelemetry spans for the request, model, retrieval, MCP and execution steps. Use the `X-Correlation-ID` header or the authorised request history to follow a case. Request and model content are excluded from the structured logs.
-
-The [architecture decisions](docs/architecture.md) explain versioned retrieval, the approval boundary and idempotent execution. The release was verified locally using Docker Compose. Cloud deployment and live model quality were not measured.
+The [GitHub Actions workflow](.github/workflows/ci.yml) runs the schema check, PostgreSQL suite, production build, Chromium tests and labelled evaluation. It uploads the per-enquiry evaluation results as a build artefact.

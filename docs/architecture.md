@@ -1,5 +1,7 @@
 # Architecture decisions
 
+OpsPilot AI separates policy retrieval, supervisor decisions and ticket execution. The web application reads the evidence and submits requests. A worker executes recorded approvals through a separate MCP tool.
+
 ```mermaid
 flowchart LR
     Browser[Staff and supervisor workspace] --> API[FastAPI]
@@ -14,18 +16,22 @@ flowchart LR
     Write --> PG
 ```
 
-## Booked policy evidence
+## Preserve the policy that applied at booking
 
-The reservation pins the version that applied at confirmation. PostgreSQL rejects overlapping published windows within a property and rate plan. Publishing activates all validated chunks atomically and freezes the published version. Both retrieval and citation reads apply the caller's property and visibility rules. An evidence assessment can withhold an answer. Eligibility and the displayed explanation come from the server's verified rules.
+The reservation stores the policy version that applied at confirmation. That version keeps the evidence available for older bookings after later publications. PostgreSQL rejects overlapping publication windows for a property and rate plan. Publication activates all validated passages in one transaction and makes the version immutable. [Policy publication and retrieval](../backend/opspilot/policies.py)
 
-## Supervisor review
+The hybrid search combines PostgreSQL full-text ranking with pgvector cosine ranking. It limits candidates to the caller's property, rate, visibility and booked version. The model assesses which passages support the outcome, and the server applies the eligibility rules and validates the citations. Missing or unusable evidence leads to manual review. [Enquiry pipeline](../backend/opspilot/enquiries.py) · [Measured retrieval results](evaluation.md)
 
-The read tool's process identity comes from the authenticated application session. Its request schema holds the reservation reference only. The supervisor decides a frozen revision with a recorded reason. A separate executor process exposes the write tool and accepts the ID, revision and execution key from a durable job. It derives ticket content from stored records and checks live roles, memberships, reservation data and policy applicability.
+## Require a recorded decision before execution
 
-## Ticket recovery
+The API starts a local MCP subprocess for a reservation lookup. It supplies the caller's identity from the authenticated session. The read tool accepts a reservation reference and checks the caller's role and property membership. The transport uses standard input and output. [MCP tool definitions](../backend/opspilot/mcp_server.py) · [MCP Python SDK transport documentation](https://py.sdk.modelcontextprotocol.io/client/transports/#stdio)
 
-The approval and job share a transaction. The worker claims a due job with a lease. PostgreSQL enforces one active request per reservation and one ticket per approved request. The executor serialises writes by locking the request. The worker checks for an existing ticket by execution key when a response is lost or a lease expires. A retry or authorised replay returns the same committed reference.
+Submission freezes the request revision. Drafts and pending requests expire after 48 hours, and an approval expires after 24 hours. An authorised supervisor records the decision and reason for that revision. The executor receives the request identifier, revision and execution key from the job. It derives the ticket from stored records and rechecks roles, property membership, expiry, reservation state and policy applicability. [Approval workflow](../backend/opspilot/approval_api.py) · [Executor checks](../backend/opspilot/execution.py)
 
-## Release scope
+## Recover work without duplicating tickets
 
-The demo uses loopback-bound Compose services, synthetic credentials and a local stdio transport. The local fake model exercises policy retrieval, access control and the ticket workflow without a provider account. Published quality results cover synthetic enquiries. Live model quality, cloud deployment, production identity, traffic capacity and multi-tenancy are outside the verified release scope.
+The recorded approval and execution job share a transaction. The worker temporarily claims each due job with a lease. PostgreSQL enforces one active request per reservation and one ticket per approved request. The executor serialises writes by locking the request. If a response is lost or a lease expires, the worker checks the execution key for an existing ticket before trying again. An authorised replay returns the original reference. [Job recovery](../backend/opspilot/worker.py) · [Approval and replay tests](../backend/tests/test_approvals.py)
+
+## Verified scope
+
+The demo runs locally with loopback-bound Compose services, synthetic credentials and a simulated model provider. The published evaluation measures synthetic enquiries. Production identity, live model quality, cloud deployment, traffic capacity and multi-tenancy remain outside the scope of validation. [Evaluation methodology](evaluation.md#method)

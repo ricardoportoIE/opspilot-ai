@@ -41,6 +41,8 @@ The **Decision details** panel shows the reservation facts used at enquiry time,
 
 Use the policy administration workspace to create a Markdown draft. A heading such as `## Supervisor review [exception-review]` identifies a passage. The publishing checks require decision clauses to match the supported wording for the rate plan. A publication window includes its start and excludes its end. [Demo policy templates](../backend/opspilot/demo_policies.py) · [Publication rules](../backend/opspilot/policies.py)
 
+For flexible rates, set the refund notice in hours and use the same number in the decision clauses. Open **Simulate** on a draft to compare a synthetic reservation against the currently effective policy. The preview flags unavailable decision clauses. **Publish successor** can close the preceding open window at a future start date when all existing bookings still fall inside the preceding window.
+
 ## Inspect a failure
 
 Use the request history, the `X-Correlation-ID` response header and `docker compose logs api worker` to trace an enquiry or ticket. Set `OPSPILOT_TRACE_STDERR=true` in `.env` and recreate the services to inspect OpenTelemetry spans. The structured logs exclude question text and credentials.

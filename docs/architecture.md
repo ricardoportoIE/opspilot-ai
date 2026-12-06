@@ -18,7 +18,7 @@ flowchart LR
 
 ## Preserve the policy that applied at booking
 
-The reservation stores the policy version that applied at confirmation. That version keeps the evidence available for older bookings after later publications. PostgreSQL rejects overlapping publication windows for a property and rate plan. Publication activates all validated passages in one transaction and makes the version immutable. [Policy publication and retrieval](../backend/opspilot/policies.py)
+The reservation stores the policy version that applied at confirmation. That version keeps its rules and evidence for older bookings after later publications. PostgreSQL rejects overlapping publication windows for a property and rate plan. Publication activates all validated passages in one transaction. A scheduled successor can close an open window only after the existing version began, before any bookings would be affected, and while the boundary is still in the future. [Policy publication and retrieval](../backend/opspilot/policies.py)
 
 The hybrid search combines PostgreSQL full-text ranking with pgvector cosine ranking. It limits candidates to the caller's property, rate, visibility and booked version. The model assesses which passages support the outcome, and the server applies the eligibility rules and validates the citations. Missing or unusable evidence leads to manual review. [Enquiry pipeline](../backend/opspilot/enquiries.py) · [Measured retrieval results](evaluation.md)
 

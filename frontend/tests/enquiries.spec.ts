@@ -98,3 +98,25 @@ test('a legacy enquiry becomes one auditable manual case for the assigned proper
     await outsideSession.close()
   }
 })
+
+test('a policy administrator previews a different notice window before publication', async ({ page }) => {
+  await signIn(page, 'policy.admin')
+  await page.getByLabel('Policy title').fill('Shorter flexible notice')
+  await page.getByLabel('Version label').fill('browser-24-hour-draft')
+  await page.getByLabel('Refund notice (hours)').fill('24')
+  const future = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16)
+  await page.getByLabel('Effective from (UTC)', { exact: true }).fill(future)
+  await page.getByLabel('Policy Markdown').fill([
+    '## Standard refund [standard-refund]',
+    'A confirmed flexible reservation qualifies for a standard refund at least 24 hours before check-in.',
+    '## Supervisor review [exception-review]',
+    'A supervisor may review a confirmed flexible reservation less than 24 hours before check-in.',
+  ].join('\n\n'))
+  await page.getByRole('button', { name: 'Create policy draft' }).click()
+  await page.getByRole('button', { name: /Simulate Shorter flexible notice/ }).click()
+  await page.getByLabel('Minutes before check-in').fill('2160')
+  await page.getByRole('button', { name: 'Run simulation' }).click()
+  await expect(page.getByText(/browser-24-hour-draft · Standard refund eligible/)).toBeVisible()
+  await expect(page.getByText(/2026-v2 · Supervisor review required/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Publish Shorter flexible notice browser-24-hour-draft' })).toBeVisible()
+})

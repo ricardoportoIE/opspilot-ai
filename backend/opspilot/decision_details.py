@@ -54,7 +54,7 @@ def describe(
     elif review.decision == Decision.NOT_ELIGIBLE:
         rationale = BLOCKED_STATES[reservation.status]
     elif reservation.rate_plan == "flexible":
-        notice = 48
+        notice = review.notice_hours
         rationale = (
             "The reservation meets the minimum notice required by the booked policy."
             if review.decision == Decision.STANDARD_ELIGIBLE else

@@ -4,7 +4,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .models import Policy, PolicyVersion, Reservation
-from .policies import COMMON_RULES, RATE_RULES, publish
+from .policies import policy_clauses, publish
 from .providers import Provider
 
 POLICIES = (
@@ -32,7 +32,7 @@ def seed_policies(db: Session, current_time, provider: Provider):
         if db.scalar(select(PolicyVersion.id).where(PolicyVersion.policy_id == policy.id, PolicyVersion.label == label)):
             continue
         markdown = "# Synthetic demonstration policy\n\n"
-        for section_id, passage in (COMMON_RULES | RATE_RULES[rate_plan]).items():
+        for section_id, passage in policy_clauses(rate_plan).items():
             markdown += f"## {HEADINGS[section_id]} [{section_id}]\n\n{passage}\n\n"
         version_notes = {
             "superseded": "Record the reservation reference in the front-desk shift log.",

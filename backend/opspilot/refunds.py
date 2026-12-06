@@ -8,6 +8,8 @@ from .database import as_utc
 from .models import Membership, Reservation, User
 from .reservation_contract import ReservationSnapshot
 
+DEFAULT_NOTICE_HOURS = 48
+
 
 class Decision(StrEnum):
     NOT_ACCESSIBLE = "NOT_ACCESSIBLE"
@@ -35,7 +37,9 @@ def authorised_reservation(db: Session, user: User, reference: str) -> Reservati
     )
 
 
-def decide(reservation: Reservation | ReservationSnapshot, current_time: datetime) -> Decision:
+def decide(
+    reservation: Reservation | ReservationSnapshot, current_time: datetime, notice_hours: int = DEFAULT_NOTICE_HOURS,
+) -> Decision:
     if reservation.status in {"refunded", "completed", "checked_in"}:
         return Decision.NOT_ELIGIBLE
     if reservation.status != "confirmed":
@@ -45,6 +49,6 @@ def decide(reservation: Reservation | ReservationSnapshot, current_time: datetim
     time_until_check_in = as_utc(reservation.check_in) - current_time
     if time_until_check_in <= timedelta(0):
         return Decision.UNDETERMINED
-    if reservation.rate_plan == "flexible" and time_until_check_in >= timedelta(hours=48):
+    if reservation.rate_plan == "flexible" and time_until_check_in >= timedelta(hours=notice_hours):
         return Decision.STANDARD_ELIGIBLE
     return Decision.EXCEPTION_REVIEW

@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .approval_api import router as approval_router
 from .case_api import router as case_router
+from .dashboard_api import router as dashboard_router
 from .decision_details import DecisionDetails, describe
 from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, sign_in, token_digest
 from .enquiries import Citation, review
@@ -29,6 +30,7 @@ app = FastAPI(title="OpsPilot AI", version="0.1.0")
 app.include_router(policy_router)
 app.include_router(approval_router)
 app.include_router(case_router)
+app.include_router(dashboard_router)
 ALEMBIC_CONFIG = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
 EXPECTED_REVISION = ScriptDirectory.from_config(ALEMBIC_CONFIG).get_current_head()
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]

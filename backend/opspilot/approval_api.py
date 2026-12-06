@@ -171,6 +171,16 @@ def get_request(request_id: str, request: Request, actor: Actor, db: Db, current
     return view(db, item, actor, current_time)
 
 
+@router.get("/exception-requests")
+def own_requests(actor: Actor, db: Db, current_time: Clock):
+    if actor.role not in {"staff", "supervisor"}:
+        raise fail(403, "ACCESS_DENIED", "The request workspace requires an assigned operational role.")
+    records = db.scalars(select(ExceptionRequest).where(
+        ExceptionRequest.requester_id == actor.id, ExceptionRequest.property_code.in_(assigned_properties(db, actor)),
+    ).order_by(ExceptionRequest.created_at.desc(), ExceptionRequest.id).limit(20))
+    return [view(db, record, actor, current_time, include_history=False) for record in records]
+
+
 @router.get("/approval-queue")
 def queue(actor: Actor, db: Db, current_time: Clock, property_code: str | None = None):
     if actor.role != "supervisor":

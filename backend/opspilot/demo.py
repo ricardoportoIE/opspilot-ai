@@ -1,14 +1,16 @@
 import argparse
 import os
 from datetime import timedelta
+from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from .database import engine, now
+from .database import Base, engine, now
 from .demo_policies import link_booked_policies, seed_policies
 from .identity import password_hash
-from .models import Membership, Property, Reservation, User
+from .mcp_client import ToolUnavailable, write_ticket
+from .models import ExecutionJob, Membership, Property, Reservation, Ticket, User
 from .providers import FakeProvider, Provider, get_provider
 
 DEMO_PASSWORD = "opspilot-demo"
@@ -58,11 +60,38 @@ def seed(db: Session, current_time, provider: Provider | None = None):
 
 def main():
     parser = argparse.ArgumentParser(description="Manage synthetic local demonstration data.")
-    parser.add_argument("command", choices=["seed"])
-    parser.parse_args()
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("seed", help="Add missing synthetic data.")
+    commands.add_parser("reset", help="Replace the synthetic demo data and its workflow history.")
+    replay_parser = commands.add_parser("replay", help="Verify a completed synthetic ticket by replaying its job.")
+    replay_parser.add_argument("--request-id", type=UUID, required=True)
+    args = parser.parse_args()
     if os.getenv("OPSPILOT_DEMO", "").casefold() != "true" or engine.url.database != "opspilot_demo":
-        parser.error("Seeding requires OPSPILOT_DEMO=true and a database named opspilot_demo.")
+        parser.error("This command requires OPSPILOT_DEMO=true and a database named opspilot_demo.")
+    if engine.dialect.name != "postgresql":
+        parser.error("The demonstration requires PostgreSQL.")
+    if args.command == "replay":
+        request_id = str(args.request_id)
+        with Session(engine) as db:
+            ticket = db.get(Ticket, request_id)
+            job = db.get(ExecutionJob, request_id)
+            if not ticket or not job or ticket.execution_key != job.execution_key:
+                replay_parser.error("Choose a completed synthetic ticket.")
+            reference = ticket.reference
+            revision = ticket.revision
+            execution_key = job.execution_key
+        try:
+            result = write_ticket(request_id, revision, execution_key)
+        except ToolUnavailable:
+            replay_parser.error("The ticket service is temporarily unavailable.")
+        if result.status != "REPLAY" or result.ticket_reference != reference:
+            replay_parser.error("The existing ticket could not be verified.")
+        print(f"Replay returned {reference}.")
+        return
     with Session(engine) as db:
+        if args.command == "reset":
+            tables = ", ".join(engine.dialect.identifier_preparer.quote(table.name) for table in Base.metadata.sorted_tables)
+            db.execute(text(f"TRUNCATE TABLE {tables} RESTART IDENTITY"))
         seed(db, now(), get_provider())
     print("Synthetic demonstration accounts (shared demo password: opspilot-demo)")
     for username, role, property_code in ACCOUNTS:

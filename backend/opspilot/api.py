@@ -1,6 +1,9 @@
+from pathlib import Path
 from typing import Annotated
 from uuid import uuid4
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -22,6 +25,8 @@ configure("opspilot-api")
 app = FastAPI(title="OpsPilot AI", version="0.1.0")
 app.include_router(policy_router)
 app.include_router(approval_router)
+ALEMBIC_CONFIG = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+EXPECTED_REVISION = ScriptDirectory.from_config(ALEMBIC_CONFIG).get_current_head()
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 Reader = Annotated[ReservationReader, Depends(get_reservation_reader)]
@@ -84,7 +89,7 @@ def health():
 @app.get("/ready")
 def ready(db: Db):
     try:
-        if not db.scalar(text("select version_num from alembic_version")):
+        if db.scalar(text("select version_num from alembic_version")) != EXPECTED_REVISION:
             raise fail(503, "NOT_READY", "The service is starting.")
     except SQLAlchemyError as error:
         raise fail(503, "NOT_READY", "The service is starting.") from error

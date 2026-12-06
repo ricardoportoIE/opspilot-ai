@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
-    "test": "playwright test"
+    "test": "playwright test",
+    "record-demo": "node scripts/record-demo.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

@@ -1,9 +1,15 @@
 import { StrictMode, useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
+import { api, message } from './api'
+import { PolicyAdmin } from './PolicyAdmin'
 import './styles.css'
 
 type User = { username: string; role: string; properties: string[] }
-type Enquiry = { decision: string; explanation: string; fixture_preview: boolean }
+type Citation = {
+  version_id: number; version: string; section_id: string; chunk_id: number; title: string; heading: string
+}
+type Passage = { citation: Citation; passage: string }
+type Enquiry = { decision: string; explanation: string; citations: Citation[] }
 
 const labels: Record<string, string> = {
   STANDARD_ELIGIBLE: 'Eligible for a standard refund',
@@ -15,27 +21,13 @@ const roles: Record<string, string> = {
   staff: 'Front desk', supervisor: 'Supervisor', policy_admin: 'Policy administrator',
 }
 
-async function api<T>(path: string, token = '', options: RequestInit = {}): Promise<T> {
-  const headers = new Headers(options.headers)
-  if (options.body) headers.set('Content-Type', 'application/json')
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  const response = await fetch(`/api/v1${path}`, { ...options, headers })
-  if (response.status === 204) return undefined as T
-  const body = await response.json()
-  if (!response.ok) throw new Error(body.detail?.message ?? 'The service is temporarily unavailable.')
-  return body
-}
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : 'The service is temporarily unavailable.'
-}
-
 function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem('opspilot-session') ?? '')
   const [user, setUser] = useState<User>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Enquiry>()
+  const [passage, setPassage] = useState<Passage>()
 
   useEffect(() => {
     if (!token) return
@@ -51,6 +43,7 @@ function App() {
     setToken('')
     setUser(undefined)
     setResult(undefined)
+    setPassage(undefined)
     setError('')
   }
 
@@ -85,6 +78,7 @@ function App() {
     event.preventDefault()
     setError('')
     setResult(undefined)
+    setPassage(undefined)
     setBusy(true)
     const form = Object.fromEntries(new FormData(event.currentTarget))
     try {
@@ -93,6 +87,16 @@ function App() {
       setError(message(reason))
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function readPassage(path: string) {
+    setPassage(undefined)
+    setError('')
+    try {
+      setPassage(await api<Passage>(path, token))
+    } catch (reason) {
+      setError(message(reason))
     }
   }
 
@@ -114,14 +118,11 @@ function App() {
         </form>
       </section>}
       {!user && token && <p role="status">Opening workspace…</p>}
-      {user?.role === 'policy_admin' && <section className="card">
-        <h1>Policy administration</h1>
-        <p>This account can sign in to the policy workspace. Publishing will be available with the policy library.</p>
-      </section>}
+      {user?.role === 'policy_admin' && <PolicyAdmin token={token} />}
       {user && user.role !== 'policy_admin' && <section className="card">
         <h1>Reservation enquiry</h1>
         <p>Check whether a reservation qualifies for a refund.</p>
-        <div className="notice">Fixture-only decision preview. Use synthetic references only.</div>
+        <div className="notice">Local demonstration. Use synthetic references only.</div>
         <form onSubmit={enquire}>
           <label>Reservation reference<input name="reservation_reference" placeholder="DEMO-FLEX" maxLength={32} required /></label>
           <label>Question<textarea name="question" defaultValue="Does this reservation qualify for a refund?" maxLength={500} required /></label>
@@ -132,6 +133,20 @@ function App() {
       {result && <section className="card result" aria-live="polite">
         <h2>{labels[result.decision] ?? result.decision}</h2>
         <p>{result.explanation}</p>
+        {result.citations.length > 0 && <ul aria-label="Policy citations">
+          {result.citations.map(item => {
+            const path = `/policies/${item.version_id}/sections/${item.section_id}`
+            return <li key={item.chunk_id}><a href={`/api/v1${path}`} onClick={event => {
+              event.preventDefault()
+              void readPassage(path)
+            }}>{item.heading} · {item.title} · {item.version}</a></li>
+          })}
+        </ul>}
+      </section>}
+      {passage && <section className="card result" aria-live="polite">
+        <h2>{passage.citation.heading}</h2>
+        <p>{passage.citation.title} · {passage.citation.version}</p>
+        <p className="passage">{passage.passage}</p>
       </section>}
     </main>
   </>

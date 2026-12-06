@@ -24,7 +24,7 @@ def test_48_hour_boundary(client, db, login, offset, expected):
     db.commit()
     result = enquire(client, login(), "DEMO-FLEX").json()
     assert result["decision"] == expected
-    assert result["fixture_preview"] is True
+    assert result["citations"]
     assert not result["permitted_next_steps"]
 
 

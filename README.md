@@ -27,4 +27,12 @@ npx playwright install chromium
 npm test
 ```
 
-Adjust the PostgreSQL test URL if you changed the local demo password. The [local API](http://127.0.0.1:8017) exposes `/health` for liveness and `/ready` for migration readiness. FastAPI verifies live roles and property assignments, and calculates deadlines from UTC check-in timestamps. This milestone provides a fixture-only decision preview.
+Adjust the PostgreSQL test URL if you changed the local demo password. The [local API](http://127.0.0.1:8017) exposes `/health` for liveness and `/ready` for migration readiness.
+
+## Policy evidence
+
+Open the citation under the eligibility decision to inspect the exact passage and booked version. Compare `DEMO-FLEX` (superseded version) with `DEMO-NEW` (current version). `DEMO-LEGACY` requires manual review. `DEMO-RESTRICTED` produces citations only for an assigned supervisor.
+
+The policy administrator can create Markdown drafts and publish complete versions. Use headings such as `## Supervisor review [exception-review]`. A decision clause must match the supported wording for the rate plan. Examples are available in [the demo policies](backend/opspilot/demo_policies.py) and [the clause definitions](backend/opspilot/policies.py). Effective windows use inclusive starts and exclusive ends.
+
+Retrieval scopes candidates by property, rate, visibility and the booked version before ranking. PostgreSQL full-text and pgvector cosine rankings are combined. The fake provider is the default. To use OpenAI, configure the separate chat and embedding models in `.env` and seed a fresh demo database for that provider. The embedding index uses 128 dimensions and tracks its model. Published policy text and chunks are immutable. If the evidence or provider fails, the workflow returns manual review.

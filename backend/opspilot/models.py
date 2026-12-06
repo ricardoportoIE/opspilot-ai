@@ -90,7 +90,14 @@ class PolicyVersion(Base):
 
 class PolicyChunk(Base):
     __tablename__ = "policy_chunks"
-    __table_args__ = (UniqueConstraint("version_id", "section_id", name="policy_version_section"),)
+    __table_args__ = (
+        UniqueConstraint("version_id", "section_id", name="policy_version_section"),
+        Index(
+            "ix_policy_chunks_fts",
+            text("to_tsvector('english'::regconfig, (heading::text || ' '::text) || passage)"),
+            postgresql_using="gin",
+        ).ddl_if(dialect="postgresql"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     version_id: Mapped[int] = mapped_column(ForeignKey("policy_versions.id"), index=True)
@@ -115,6 +122,7 @@ class Enquiry(Base):
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
+    __table_args__ = (Index("ix_audit_request", "request_id", "id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     actor_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))

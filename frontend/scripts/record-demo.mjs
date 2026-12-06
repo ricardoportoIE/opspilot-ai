@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir } from 'node:fs/promises'
+import { copyFile, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, expect } from '@playwright/test'
@@ -83,8 +83,11 @@ try {
   await page.screenshot({ path: path.join(docs, 'workspace.png'), fullPage: true })
   await page.waitForTimeout(2300)
 } finally {
-  const video = page.video()
-  await context.close()
-  await browser.close()
-  await video?.saveAs(path.join(docs, 'opspilot-demo.webm'))
+  const videoPath = await page.video()?.path()
+  try {
+    await context.close()
+    if (videoPath) await copyFile(videoPath, path.join(docs, 'opspilot-demo.webm'))
+  } finally {
+    await browser.close()
+  }
 }

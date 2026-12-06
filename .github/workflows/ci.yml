@@ -19,6 +19,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: docker compose up --build -d --wait
       - run: docker compose exec -T api alembic upgrade head
+      - run: docker compose exec -T api alembic check
       - name: Backend tests with PostgreSQL
         run: docker compose exec -T -e TEST_DATABASE_URL=postgresql+psycopg://opspilot:opspilot-local@db/opspilot_demo api pytest
       - run: docker compose exec -T api python -m opspilot.demo seed

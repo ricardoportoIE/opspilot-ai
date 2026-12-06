@@ -113,25 +113,40 @@ function App() {
   const supervisor = user?.role === 'supervisor'
   const showQueue = supervisor && supervisorTab === 'queue'
   const showEnquiry = user && user.role !== 'policy_admin' && !showQueue
+  const showSignIn = !user && !token
 
   return <>
     <a className="skip" href="#content">Skip to content</a>
-    <header>
-      <div className="brand"><span className="mark" aria-hidden="true">O</span> OpsPilot AI</div>
-      {user && <div className="session"><span>{roles[user.role]} · {user.username}</span>
-        <button className="secondary" onClick={endSession}>Sign out</button></div>}
+    <header className="app-header">
+      <div className="header-inner">
+        <div className="brand"><span className="mark" aria-hidden="true" /> OpsPilot AI</div>
+        {user && <div className="session">
+          <div className="session-account"><strong>{roles[user.role]}</strong><span>{user.username}</span></div>
+          <button className="secondary" onClick={endSession}>Sign out</button>
+        </div>}
+      </div>
     </header>
-    <main id="content">
-      {!user && !token && <section className="card">
-        <h1>Sign in</h1>
-        <p>Use a synthetic demo account to open the reservation workspace.</p>
-        <form onSubmit={signIn}>
-          <label>Username<input name="username" autoComplete="username" required maxLength={80} /></label>
-          <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={128} /></label>
-          <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-        </form>
-      </section>}
-      {!user && token && <p role="status">Opening workspace…</p>}
+    <main id="content" className={showSignIn ? 'workspace workspace--signin' : 'workspace'} tabIndex={-1}>
+      {showSignIn && <div className="welcome">
+        <div className="welcome-panel">
+          <div className="welcome-art" aria-hidden="true"><span className="welcome-arch" /></div>
+          <div className="welcome-copy">
+            <p className="welcome-title">Reservation refunds</p>
+            <p>Check eligibility against the booked policy and send exceptions for supervisor review.</p>
+          </div>
+        </div>
+        <section className="signin-panel">
+          <h1>Sign in</h1>
+          <p>Use a synthetic demo account to open the reservation workspace.</p>
+          <form onSubmit={signIn}>
+            <label>Username<input name="username" autoComplete="username" required maxLength={80} /></label>
+            <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={128} /></label>
+            <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+          </form>
+          {error && <p role="alert" className="error">{error}</p>}
+        </section>
+      </div>}
+      {!user && token && <p className="card" role="status">Opening workspace…</p>}
       {user?.role === 'policy_admin' && <PolicyAdmin token={token} />}
       {supervisor && <nav aria-label="Supervisor workspace" className="workspace-nav">
         <button aria-pressed={showQueue} onClick={() => setSupervisorTab('queue')}>Approval queue</button>
@@ -147,8 +162,8 @@ function App() {
           <button disabled={busy}>{busy ? 'Checking…' : 'Check eligibility'}</button>
         </form>
       </section>}
-      {error && <p role="alert" className="error">{error}</p>}
-      {showEnquiry && result && <section className="card result" aria-live="polite">
+      {!showSignIn && error && <p role="alert" className="error">{error}</p>}
+      {showEnquiry && result && <section className="card result" data-decision={result.decision} aria-live="polite">
         <h2>{labels[result.decision] ?? result.decision}</h2>
         <p>{result.explanation}</p>
         {result.citations.length > 0 && <ul aria-label="Policy citations">

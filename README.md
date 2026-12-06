@@ -4,7 +4,7 @@ OpsPilot AI gives front-desk colleagues at a fictional UK hotel group a consiste
 
 [Watch the short demo](docs/opspilot-demo.webm) or [follow the local runbook](docs/runbook.md).
 
-![Supervisor workspace showing a synthetic ticket and request history](docs/workspace.png)
+![OpsPilot AI workspace showing a synthetic ticket and request history](docs/workspace.png)
 
 ## Run locally
 

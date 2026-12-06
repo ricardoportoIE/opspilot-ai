@@ -160,9 +160,12 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
         </li>)}
       </ul>
     </section>}
-    {item && <section className="card result">
+    {item && <section className="card result" data-status={item.status}>
       <h2>Exception request for {item.reference}</h2>
-      <p role="status"><strong>{statuses[item.status]}</strong>{item.ticket_reference && <> · <span>{item.ticket_reference}</span></>}</p>
+      <p className="workflow-status" role="status">
+        <strong className="status-pill">{statuses[item.status]}</strong>
+        {item.ticket_reference && <> <code>{item.ticket_reference}</code></>}
+      </p>
       <dl className="request-details">
         <div><dt>Property</dt><dd>{item.property_code}</dd></div>
         <div><dt>Revision</dt><dd>{item.revision}</dd></div>

@@ -27,13 +27,14 @@ def action(client, headers, case, name, note=None):
 
 def test_a_repeat_enquiry_reopens_the_same_active_case(client, db, login):
     staff = login()
+    before = db.scalar(select(func.count()).select_from(SupportCase))
     opened = open_case(client, staff)
     repeat = open_case(client, staff)
     assert opened.status_code == 201
     assert repeat.status_code == 200
     assert repeat.json()["id"] == opened.json()["id"]
     assert repeat.json()["reason"] == "APPLICABLE_POLICY_UNAVAILABLE"
-    assert db.scalar(select(func.count()).select_from(SupportCase)) == 1
+    assert db.scalar(select(func.count()).select_from(SupportCase)) == before + 1
 
 
 def test_case_permissions_apply_to_intake_queue_details_and_actions(client, login):
@@ -61,6 +62,7 @@ def test_intake_rejects_resolved_eligibility_and_untrusted_case_fields(client, l
 
 def test_case_resolution_requires_live_supervisor_assignment_and_current_revision(client, db, login):
     staff, supervisor = login(), login("supervisor.york")
+    tickets_before = db.scalar(select(func.count()).select_from(Ticket))
     initial = open_case(client, staff).json()
     claimed = action(client, supervisor, initial, "claim").json()
     assert claimed["status"] == "IN_REVIEW" and claimed["assignee"] == "supervisor.york"
@@ -76,7 +78,7 @@ def test_case_resolution_requires_live_supervisor_assignment_and_current_revisio
     assert resolution["actor"] == "supervisor.york" and resolution["note"] == "No refund was authorised."
     assert resolution["occurred_at"] == closed["resolved_at"]
     assert action(client, supervisor, closed, "resolve", "Repeated outcome.").status_code == 409
-    assert db.scalar(select(func.count()).select_from(Ticket)) == 0
+    assert db.scalar(select(func.count()).select_from(Ticket)) == tickets_before
 
 
 def test_database_enforces_one_open_case_per_reservation(client, db, login):

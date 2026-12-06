@@ -13,10 +13,11 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .approval_api import router as approval_router
 from .case_api import router as case_router
+from .decision_details import DecisionDetails, describe
 from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, sign_in, token_digest
 from .enquiries import Citation, review
 from .mcp_client import ReservationReader, ToolUnavailable, get_reservation_reader
-from .models import AuditEvent, Enquiry, LoginSession
+from .models import AuditEvent, Enquiry, LoginSession, Property
 from .policy_api import ModelProvider, router as policy_router
 from .refunds import EXPLANATIONS, Decision
 from .reservation_contract import Reference
@@ -81,6 +82,7 @@ class EnquiryResult(BaseModel):
     explanation: str
     citations: list[Citation] = Field(default_factory=list)
     permitted_next_steps: list[str] = Field(default_factory=list)
+    details: DecisionDetails | None = None
 
 
 @app.get("/health")
@@ -149,5 +151,7 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
     if not reservation:
         raise inaccessible()
     next_steps = {Decision.UNDETERMINED: ["manual_review"], Decision.EXCEPTION_REVIEW: ["create_draft"]}
+    property_record = db.get(Property, reservation.property_code)
+    details = describe(reservation, reviewed, current_time, property_record.timezone if property_record else "UTC")
     return EnquiryResult(enquiry_id=enquiry_id, decision=decision, explanation=EXPLANATIONS[decision],
-                         citations=reviewed.citations, permitted_next_steps=next_steps.get(decision, []))
+                         citations=reviewed.citations, permitted_next_steps=next_steps.get(decision, []), details=details)

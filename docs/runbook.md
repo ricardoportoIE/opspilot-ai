@@ -29,6 +29,8 @@ docker compose exec -T api python -m opspilot.demo replay --request-id REQUEST_I
 
 Use `DEMO-LEGACY` for a manual-review result. Compare `DEMO-FLEX` with `DEMO-NEW` to see the older and newer policy versions. The policy administration account is listed by the seed command.
 
+The **Decision details** panel shows the reservation facts used at enquiry time, the reason for the result, and the notice threshold when the booked policy supports it.
+
 ## Follow a manual review through to resolution
 
 1. As `staff.york`, look up `DEMO-LEGACY` and select **Send to manual review**. Repeating the referral returns the existing open case.

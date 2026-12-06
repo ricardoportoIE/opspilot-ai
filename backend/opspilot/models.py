@@ -74,6 +74,7 @@ class PolicyVersion(Base):
         CheckConstraint("status in ('draft', 'published')", name="policy_version_status"),
         CheckConstraint("visibility in ('property', 'supervisor')", name="policy_version_visibility"),
         CheckConstraint("effective_until is null or effective_until > effective_from", name="policy_version_window"),
+        CheckConstraint("refund_notice_hours BETWEEN 1 AND 720", name="policy_notice_window"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -86,6 +87,7 @@ class PolicyVersion(Base):
     effective_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     markdown: Mapped[str] = mapped_column(Text)
     embedding_model: Mapped[str | None] = mapped_column(String(100))
+    refund_notice_hours: Mapped[int] = mapped_column(server_default=text("48"))
 
 
 class PolicyChunk(Base):

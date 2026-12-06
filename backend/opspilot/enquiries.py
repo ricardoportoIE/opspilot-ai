@@ -34,6 +34,7 @@ class Review:
     retrieved: list[int] = field(default_factory=list)
     cost_usd: float | None = None
     reason: str | None = None
+    notice_hours: int | None = None
 
 
 def review(
@@ -46,6 +47,7 @@ def review(
     version = version_for_booking(db, actor, reservation)
     if version is None:
         return Review(Decision.UNDETERMINED, reason="APPLICABLE_POLICY_UNAVAILABLE")
+    decision = decide(reservation, current_time, version.refund_notice_hours)
     try:
         with span("policy.retrieve", search_mode=mode) as retrieval:
             ranked = retrieve(db, version, question, provider, mode)
@@ -69,4 +71,7 @@ def review(
             or any(item not in wanted for item in cited)):
         return Review(Decision.UNDETERMINED, retrieved=retrieved, cost_usd=result.cost_usd,
                       reason="MODEL_ABSTAINED_OR_UNVERIFIED")
-    return Review(decision, [citation(version, wanted[item]) for item in cited], retrieved, result.cost_usd)
+    return Review(
+        decision, [citation(version, wanted[item]) for item in cited], retrieved, result.cost_usd,
+        notice_hours=version.refund_notice_hours,
+    )

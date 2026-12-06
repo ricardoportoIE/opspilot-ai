@@ -34,11 +34,13 @@ def lock_request(db: Session, request_id: str) -> ExceptionRequest | None:
 def valid_snapshot(db: Session, actor: User, reservation: Reservation, property_code: str,
                    policy_version_id: int, reservation_revision: int, current_time: datetime) -> bool:
     if (reservation.property_code != property_code or reservation.revision != reservation_revision
-            or reservation.booked_policy_version != policy_version_id
-            or decide(reservation, current_time) != Decision.EXCEPTION_REVIEW):
+            or reservation.booked_policy_version != policy_version_id):
         return False
     version = version_for_booking(db, actor, reservation)
-    return version is not None and version.id == policy_version_id
+    return (
+        version is not None and version.id == policy_version_id
+        and decide(reservation, current_time, version.refund_notice_hours) == Decision.EXCEPTION_REVIEW
+    )
 
 
 def is_expired(request: ExceptionRequest, current_time: datetime) -> bool:

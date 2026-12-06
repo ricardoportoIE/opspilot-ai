@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, message } from './api'
+import { PolicySimulator } from './PolicySimulator'
 
 type Version = {
   id: number
@@ -8,10 +9,12 @@ type Version = {
   label: string
   title: string
   status: string
+  effective_from: string
+  refund_notice_hours: number
 }
 
 type EditableVersion = Version & {
-  visibility: string; effective_from: string; effective_until: string | null; markdown: string
+  visibility: string; effective_until: string | null; markdown: string
 }
 
 function utcInput(date: string | null | undefined) {
@@ -21,6 +24,8 @@ function utcInput(date: string | null | undefined) {
 export function PolicyAdmin({ token }: { token: string }) {
   const [versions, setVersions] = useState<Version[]>([])
   const [editing, setEditing] = useState<EditableVersion>()
+  const [simulation, setSimulation] = useState<Version>()
+  const [ratePlan, setRatePlan] = useState('flexible')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
@@ -43,6 +48,7 @@ export function PolicyAdmin({ token }: { token: string }) {
       const path = editing ? `/policy-versions/${editing.id}` : '/policy-versions'
       const version = await api<Version>(path, token, { method: editing ? 'PATCH' : 'POST', body: JSON.stringify({
         ...fields,
+        refund_notice_hours: Number(fields.refund_notice_hours ?? 48),
         effective_from: `${fields.effective_from}:00Z`,
         effective_until: fields.effective_until ? `${fields.effective_until}:00Z` : null,
       }) })
@@ -50,6 +56,7 @@ export function PolicyAdmin({ token }: { token: string }) {
         : [version, ...previous])
       setNotice(`Draft ${version.label} ${editing ? 'updated' : 'created'}.`)
       setEditing(undefined)
+      setRatePlan('flexible')
       form.reset()
     } catch (reason) {
       setError(message(reason))
@@ -65,13 +72,15 @@ export function PolicyAdmin({ token }: { token: string }) {
     catch (reason) { setError(message(reason)) }
   }
 
-  async function publish(id: number) {
+  async function publish(id: number, asSuccessor = false) {
     setError('')
     setNotice('')
     setBusy(true)
     try {
-      const version = await api<Version>(`/policy-versions/${id}/publish`, token, { method: 'POST' })
+      const suffix = asSuccessor ? '?replace_open_window=true' : ''
+      const version = await api<Version>(`/policy-versions/${id}/publish${suffix}`, token, { method: 'POST' })
       setVersions(previous => previous.map(item => item.id === version.id ? version : item))
+      if (simulation?.id === id) setSimulation(undefined)
       setNotice(`Version ${version.label} published.`)
     } catch (reason) {
       setError(message(reason))
@@ -86,9 +95,12 @@ export function PolicyAdmin({ token }: { token: string }) {
       <form key={editing?.id ?? 'new'} onSubmit={createDraft}>
         {!editing && <div className="field-pair">
           <label>Property<select name="property_code"><option value="YORK">York</option><option value="BATH">Bath</option></select></label>
-          <label>Rate plan<select name="rate_plan"><option value="flexible">Flexible</option><option value="non_refundable">Non-refundable</option></select></label>
+          <label>Rate plan<select name="rate_plan" value={ratePlan} onChange={event => setRatePlan(event.target.value)}><option value="flexible">Flexible</option><option value="non_refundable">Non-refundable</option></select></label>
         </div>}
         <label>Policy title<input name="title" maxLength={150} defaultValue={editing?.title} required /></label>
+        {(editing?.rate_plan ?? ratePlan) === 'flexible' && <label>Refund notice (hours)
+          <input name="refund_notice_hours" type="number" min={1} max={720} defaultValue={editing?.refund_notice_hours ?? 48} required />
+        </label>}
         <div className="field-pair">
           <label>Version label<input name="label" maxLength={40} defaultValue={editing?.label} required /></label>
           <label>Visibility<select name="visibility" defaultValue={editing?.visibility}><option value="property">Property colleagues</option><option value="supervisor">Supervisors</option></select></label>
@@ -98,7 +110,7 @@ export function PolicyAdmin({ token }: { token: string }) {
           <label>Effective until (UTC, optional)<input name="effective_until" type="datetime-local" defaultValue={utcInput(editing?.effective_until)} /></label>
         </div>
         <label>Policy Markdown<textarea name="markdown" aria-describedby="markdown-guide" maxLength={30000} defaultValue={editing?.markdown} required /></label>
-        <p id="markdown-guide">Add a section identifier in square brackets after each level-two heading.</p>
+        <p id="markdown-guide">Add a section identifier after each level-two heading. Use the same notice window in the flexible reservation clauses.</p>
         <div className="actions">
           <button disabled={busy}>{editing ? 'Save policy draft' : 'Create policy draft'}</button>
           {editing && <button className="text-button" type="button" onClick={() => setEditing(undefined)}>Cancel edit</button>}
@@ -111,15 +123,23 @@ export function PolicyAdmin({ token }: { token: string }) {
       <h2>Policy versions</h2>
       <ul className="records">
         {versions.map(version => <li key={version.id}>
-          <div><strong>{version.title}</strong><br />{version.label} · {version.property_code} · {version.status === 'draft' ? 'Draft' : 'Published'}</div>
+          <div><strong>{version.title}</strong><br />{version.label} · {version.property_code} · {version.status === 'draft' ? 'Draft' : 'Published'}
+            {version.rate_plan === 'flexible' && <> · {version.refund_notice_hours} h notice</>}</div>
           {version.status === 'draft' && <div className="actions">
             <button className="text-button" disabled={busy} onClick={() => edit(version.id)}
               aria-label={`Edit ${version.title} ${version.label}`}>Edit</button>
+            <button className="text-button" disabled={busy} onClick={() => setSimulation(version)}
+              aria-label={`Simulate ${version.title} ${version.label}`}>Simulate</button>
             <button disabled={busy} onClick={() => publish(version.id)}
               aria-label={`Publish ${version.title} ${version.label}`}>Publish</button>
+            {new Date(version.effective_from).getTime() > Date.now() &&
+              <button className="text-button" disabled={busy} onClick={() => publish(version.id, true)}
+                aria-label={`Publish successor ${version.title} ${version.label}`}>Publish successor</button>}
           </div>}
         </li>)}
       </ul>
     </section>
+    {simulation && <PolicySimulator key={simulation.id} token={token} version={simulation}
+      close={() => setSimulation(undefined)} />}
   </>
 }

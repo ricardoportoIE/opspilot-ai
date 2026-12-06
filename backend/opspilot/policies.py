@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from .database import as_utc
 from .models import EMBEDDING_DIMENSIONS, Membership, Policy, PolicyChunk, PolicyVersion, Reservation, User
 from .providers import Provider, ProviderFailure
-from .refunds import Decision
+from .refunds import DEFAULT_NOTICE_HOURS, Decision
 from .reservation_contract import ReservationSnapshot
 from .telemetry import span
 
@@ -24,15 +24,17 @@ RULE_SECTIONS = {
 COMMON_RULES = {
     "ineligible-status": "A reservation that is already refunded, completed or checked in is ineligible for a standard refund.",
 }
-RATE_RULES = {
-    "flexible": {
-        "standard-refund": "A confirmed flexible reservation qualifies for a standard refund at least 48 hours before check-in.",
-        "exception-review": "A supervisor may review a confirmed flexible reservation less than 48 hours before check-in.",
-    },
-    "non_refundable": {
+
+
+def policy_clauses(rate_plan: str, notice_hours: int = DEFAULT_NOTICE_HOURS) -> dict[str, str]:
+    if rate_plan == "flexible":
+        return COMMON_RULES | {
+            "standard-refund": f"A confirmed flexible reservation qualifies for a standard refund at least {notice_hours} hours before check-in.",
+            "exception-review": f"A supervisor may review a confirmed flexible reservation less than {notice_hours} hours before check-in.",
+        }
+    return COMMON_RULES | {
         "exception-review": "A supervisor may review a confirmed non-refundable reservation before check-in.",
-    },
-}
+    }
 
 
 class PolicyError(ValueError):
@@ -46,13 +48,13 @@ class Section:
     passage: str
 
 
-def sections(markdown: str, rate_plan: str) -> list[Section]:
+def sections(markdown: str, rate_plan: str, notice_hours: int = DEFAULT_NOTICE_HOURS) -> list[Section]:
     matches = list(HEADING.finditer(markdown))
     if not matches or len(matches) > 40:
         raise PolicyError("Supply between 1 and 40 policy sections with unique identifiers.")
     if any(line.startswith("## ") for line in markdown[:matches[0].start()].splitlines()):
         raise PolicyError("Give each policy section a valid identifier in square brackets.")
-    allowed_rules = COMMON_RULES | RATE_RULES[rate_plan]
+    allowed_rules = policy_clauses(rate_plan, notice_hours)
     split = []
     seen = set()
     for index, match in enumerate(matches):
@@ -83,20 +85,43 @@ def embeddings(provider: Provider, texts: list[str]) -> list[list[float]]:
     return vectors
 
 
-def publish(db: Session, version: PolicyVersion, policy: Policy, provider: Provider) -> None:
-    if version.status != "draft":
-        raise PolicyError("This policy version is already published.")
+def overlapping_versions(db: Session, version: PolicyVersion) -> list[PolicyVersion]:
     conditions = [
-        PolicyVersion.policy_id == policy.id,
+        PolicyVersion.policy_id == version.policy_id,
         PolicyVersion.status == "published",
         or_(PolicyVersion.effective_until.is_(None), PolicyVersion.effective_until > version.effective_from),
     ]
     if version.effective_until is not None:
         conditions.append(PolicyVersion.effective_from < version.effective_until)
-    if db.scalar(select(PolicyVersion.id).where(*conditions).limit(1)) is not None:
+    return list(db.scalars(select(PolicyVersion).where(*conditions).order_by(PolicyVersion.id).with_for_update()))
+
+
+def close_open_window(db: Session, previous: PolicyVersion, successor: PolicyVersion, current_time: datetime):
+    starts = as_utc(successor.effective_from)
+    if previous.effective_until is not None or starts <= max(as_utc(previous.effective_from), current_time):
+        raise PolicyError("A successor must start in the future after the open version began.")
+    existing_booking = db.scalar(select(Reservation.reference).where(
+        Reservation.booked_policy_version == previous.id, Reservation.confirmed_at >= starts,
+    ).limit(1))
+    if existing_booking is not None:
+        raise PolicyError("A booking already uses the previous version at or after the proposed start.")
+    previous.effective_until = starts
+    db.flush()
+
+
+def publish(
+    db: Session, version: PolicyVersion, policy: Policy, provider: Provider,
+    *, replace_open_window_at: datetime | None = None,
+) -> None:
+    if version.status != "draft":
+        raise PolicyError("This policy version is already published.")
+    overlaps = overlapping_versions(db, version)
+    if overlaps and (len(overlaps) != 1 or replace_open_window_at is None):
         raise PolicyError("The effective window overlaps a published version for this property and rate plan.")
-    parsed = sections(version.markdown, policy.rate_plan)
+    parsed = sections(version.markdown, policy.rate_plan, version.refund_notice_hours)
     vectors = embeddings(provider, [f"{item.heading}\n{item.passage}" for item in parsed])
+    if overlaps:
+        close_open_window(db, overlaps[0], version, replace_open_window_at)
     db.add_all([
         PolicyChunk(version_id=version.id, section_id=item.section_id, heading=item.heading,
                     passage=item.passage, embedding=vector)

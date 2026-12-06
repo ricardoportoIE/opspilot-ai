@@ -25,6 +25,9 @@ def test_48_hour_boundary(client, db, login, offset, expected):
     result = enquire(client, login(), "DEMO-FLEX").json()
     assert result["decision"] == expected
     assert result["citations"]
+    assert result["details"]["refund_notice_hours"] == 48
+    expected_minutes = 2879 if expected == "EXCEPTION_REVIEW" else 2880
+    assert result["details"]["minutes_until_check_in"] == expected_minutes
     assert result["permitted_next_steps"] == (["create_draft"] if expected == "EXCEPTION_REVIEW" else [])
 
 
@@ -54,6 +57,18 @@ def test_policy_admin_cannot_read_reservation_even_with_membership(client, db, l
     db.add(Membership(user_id=admin.id, property_code="YORK"))
     db.commit()
     assert enquire(client, login("policy.admin"), "DEMO-FLEX").status_code == 404
+
+
+def test_manual_review_explains_missing_evidence_without_disclosing_a_restricted_version(client, login):
+    headers = login()
+    legacy = enquire(client, headers, "DEMO-LEGACY").json()
+    restricted = enquire(client, headers, "DEMO-RESTRICTED").json()
+    for result in (legacy, restricted):
+        assert result["decision"] == "UNDETERMINED"
+        assert result["details"]["rationale"] == "The booked policy could not be verified for this enquiry."
+        assert result["details"]["refund_notice_hours"] is None
+        assert not result["citations"]
+        assert result["details"]["property_timezone"] == "Europe/London"
 
 
 def test_unauthenticated_or_revoked_session_cannot_read_reservation(client, db, login):

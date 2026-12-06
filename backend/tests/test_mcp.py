@@ -55,5 +55,6 @@ def test_reservation_tool_failure_never_persists_actionable_enquiry(client, db, 
     assert result["decision"] == "UNDETERMINED"
     assert result["enquiry_id"] is None
     assert result["citations"] == []
+    assert result["details"] is None
     assert result["permitted_next_steps"] == ["manual_review"]
     assert db.scalar(select(func.count()).select_from(Enquiry)) == before

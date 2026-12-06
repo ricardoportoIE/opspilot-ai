@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, message } from './api'
 import { CaseCentre } from './CaseCentre'
+import { DecisionDetails, type DecisionFacts } from './DecisionDetails'
 import { ExceptionWorkflow } from './ExceptionWorkflow'
 import { PolicyAdmin } from './PolicyAdmin'
 import './styles.css'
@@ -13,6 +14,7 @@ type Citation = {
 type Passage = { citation: Citation; passage: string }
 type Enquiry = {
   enquiry_id: string | null; decision: string; explanation: string; citations: Citation[]; permitted_next_steps: string[]
+  details: DecisionFacts | null
 }
 
 const labels: Record<string, string> = {
@@ -170,6 +172,7 @@ function App() {
       {showEnquiry && result && <section className="card result" data-decision={result.decision} aria-live="polite">
         <h2>{labels[result.decision] ?? result.decision}</h2>
         <p>{result.explanation}</p>
+        {result.details && <DecisionDetails facts={result.details} />}
         {result.citations.length > 0 && <ul aria-label="Policy citations">
           {result.citations.map(item => {
             const path = `/policies/${item.version_id}/sections/${item.section_id}`

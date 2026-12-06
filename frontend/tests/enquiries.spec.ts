@@ -23,3 +23,32 @@ test('staff from another property cannot see the reservation', async ({ page }) 
   await page.getByRole('button', { name: 'Check eligibility' }).click()
   await expect(page.getByRole('alert')).toHaveText('This record is unavailable to you.')
 })
+
+test('a different supervisor approves the frozen draft and the worker creates a ticket', async ({ browser }) => {
+  test.setTimeout(60_000)
+  const staffSession = await browser.newContext()
+  const supervisorSession = await browser.newContext()
+  try {
+    const staff = await staffSession.newPage()
+    const supervisor = await supervisorSession.newPage()
+    await signIn(staff, 'staff.york')
+    await staff.getByLabel('Reservation reference').fill('DEMO-EXCEPTION')
+    await staff.getByRole('button', { name: 'Check eligibility' }).click()
+    await staff.getByLabel('Reason for the exception').fill('The colleague requested an exception review.')
+    await staff.getByRole('button', { name: 'Create exception draft' }).click()
+    await staff.getByRole('button', { name: 'Submit for approval' }).click()
+    await expect(staff.getByRole('status')).toContainText('Awaiting approval')
+
+    await signIn(supervisor, 'supervisor.york')
+    await supervisor.getByRole('button', { name: 'Open DEMO-EXCEPTION' }).click()
+    await expect(supervisor.getByText('The colleague requested an exception review.')).toBeVisible()
+    await supervisor.getByRole('combobox', { name: 'Decision', exact: true }).selectOption('approve')
+    await supervisor.getByLabel('Reason for the decision').fill('I reviewed the exact request and booked policy.')
+    await supervisor.getByRole('button', { name: 'Record decision' }).click()
+    await expect(staff.getByRole('status')).toContainText(/Ticket created.*TKT-[A-F0-9]{24}/, { timeout: 15_000 })
+    await expect(supervisor.getByRole('status')).toContainText('Ticket created', { timeout: 15_000 })
+  } finally {
+    await staffSession.close()
+    await supervisorSession.close()
+  }
+})

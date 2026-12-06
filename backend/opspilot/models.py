@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
@@ -121,3 +121,82 @@ class AuditEvent(Base):
     event: Mapped[str] = mapped_column(String(40))
     correlation_id: Mapped[str] = mapped_column(String(36))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    request_id: Mapped[str | None] = mapped_column(String(36))
+    revision: Mapped[int | None]
+    source: Mapped[str | None] = mapped_column(String(20))
+
+
+ACTIVE_REQUESTS = ("DRAFT", "PENDING_APPROVAL", "APPROVED", "EXECUTING")
+ACTIVE_CONDITION = text("status IN ('DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'EXECUTING')")
+
+
+class ExceptionRequest(Base):
+    __tablename__ = "exception_requests"
+    __table_args__ = (
+        Index("uq_active_exception_reservation", "reservation_reference", unique=True,
+              postgresql_where=ACTIVE_CONDITION, sqlite_where=ACTIVE_CONDITION),
+        Index("ix_exception_queue", "property_code", "status", "expires_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    enquiry_id: Mapped[str] = mapped_column(ForeignKey("enquiries.id"))
+    reservation_reference: Mapped[str] = mapped_column(ForeignKey("reservations.reference"))
+    property_code: Mapped[str] = mapped_column(ForeignKey("properties.code"))
+    requester_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    policy_version_id: Mapped[int] = mapped_column(ForeignKey("policy_versions.id"))
+    reservation_revision: Mapped[int]
+    revision: Mapped[int] = mapped_column(default=1)
+    status: Mapped[str] = mapped_column(String(24), default="DRAFT")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    outcome: Mapped[str | None] = mapped_column(String(40))
+
+
+class ExceptionRevision(Base):
+    __tablename__ = "exception_revisions"
+
+    request_id: Mapped[str] = mapped_column(ForeignKey("exception_requests.id"), primary_key=True)
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    reason: Mapped[str] = mapped_column(String(1000))
+
+
+class ApprovalDecision(Base):
+    __tablename__ = "approval_decisions"
+    __table_args__ = (ForeignKeyConstraint(
+        ["request_id", "revision"], ["exception_revisions.request_id", "exception_revisions.revision"]
+    ),)
+
+    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    revision: Mapped[int]
+    supervisor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    decision: Mapped[str] = mapped_column(String(8))
+    reason: Mapped[str] = mapped_column(String(1000))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ExecutionJob(Base):
+    __tablename__ = "execution_jobs"
+    __table_args__ = (Index("ix_job_due", "state", "available_at", "claimed_until"),)
+
+    request_id: Mapped[str] = mapped_column(ForeignKey("approval_decisions.request_id"), primary_key=True)
+    execution_key: Mapped[str] = mapped_column(String(36), unique=True)
+    correlation_id: Mapped[str] = mapped_column(String(36))
+    state: Mapped[str] = mapped_column(String(12), default="QUEUED")
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    claimed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claim_token: Mapped[str | None] = mapped_column(String(36))
+    attempts: Mapped[int] = mapped_column(default=0)
+
+
+class Ticket(Base):
+    __tablename__ = "tickets"
+    __table_args__ = (ForeignKeyConstraint(
+        ["request_id", "revision"], ["exception_revisions.request_id", "exception_revisions.revision"]
+    ),)
+
+    request_id: Mapped[str] = mapped_column(ForeignKey("approval_decisions.request_id"), primary_key=True)
+    execution_key: Mapped[str] = mapped_column(ForeignKey("execution_jobs.execution_key"), unique=True)
+    reference: Mapped[str] = mapped_column(String(32), unique=True)
+    revision: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

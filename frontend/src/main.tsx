@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, message } from './api'
+import { ExceptionWorkflow } from './ExceptionWorkflow'
 import { PolicyAdmin } from './PolicyAdmin'
 import './styles.css'
 
@@ -9,7 +10,9 @@ type Citation = {
   version_id: number; version: string; section_id: string; chunk_id: number; title: string; heading: string
 }
 type Passage = { citation: Citation; passage: string }
-type Enquiry = { decision: string; explanation: string; citations: Citation[] }
+type Enquiry = {
+  enquiry_id: string | null; decision: string; explanation: string; citations: Citation[]; permitted_next_steps: string[]
+}
 
 const labels: Record<string, string> = {
   STANDARD_ELIGIBLE: 'Eligible for a standard refund',
@@ -143,6 +146,8 @@ function App() {
           })}
         </ul>}
       </section>}
+      {user && user.role !== 'policy_admin' && <ExceptionWorkflow token={token} role={user.role} properties={user.properties}
+        enquiry={result} readPassage={readPassage} />}
       {passage && <section className="card result" aria-live="polite">
         <h2>{passage.citation.heading}</h2>
         <p>{passage.citation.title} · {passage.citation.version}</p>

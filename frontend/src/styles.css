@@ -49,6 +49,11 @@ button.secondary { background: transparent; border-color: #9eb4bf; }
 .field-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; }
 .records { list-style: none; padding: 0; }
 .records li { padding: .8rem 0; border-top: 1px solid #d5e0e5; display: flex; justify-content: space-between; gap: .75rem; }
+.actions, .queue-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .6rem; }
+.queue-empty, details { margin-top: 1rem; }
+.request-details div { display: grid; grid-template-columns: minmax(7rem, 1fr) 2fr; gap: .5rem; margin-bottom: .35rem; }
+.request-details dt { font-weight: 650; }
+.request-details dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 a { color: #155750; }
 .skip { position: absolute; transform: translateY(-200%); background: white; padding: .6rem; }
 .skip:focus { transform: translateY(0); }

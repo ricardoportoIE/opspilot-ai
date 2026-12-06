@@ -25,7 +25,7 @@ def test_48_hour_boundary(client, db, login, offset, expected):
     result = enquire(client, login(), "DEMO-FLEX").json()
     assert result["decision"] == expected
     assert result["citations"]
-    assert not result["permitted_next_steps"]
+    assert result["permitted_next_steps"] == (["create_draft"] if expected == "EXCEPTION_REVIEW" else [])
 
 
 @pytest.mark.parametrize(("reference", "expected"), [

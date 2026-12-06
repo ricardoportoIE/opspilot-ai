@@ -18,6 +18,12 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://opspilot:${POSTGRES_PASSWORD:-opspilot-local}@db/opspilot_demo
       OPSPILOT_DEMO: ${OPSPILOT_DEMO:-true}
+      OPSPILOT_PROVIDER: ${OPSPILOT_PROVIDER:-fake}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4.1-mini}
+      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      OPENAI_INPUT_USD_PER_MILLION: ${OPENAI_INPUT_USD_PER_MILLION:-}
+      OPENAI_OUTPUT_USD_PER_MILLION: ${OPENAI_OUTPUT_USD_PER_MILLION:-}
     depends_on:
       db:
         condition: service_healthy

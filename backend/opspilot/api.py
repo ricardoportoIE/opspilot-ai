@@ -9,10 +9,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, sign_in, token_digest
-from .models import AuditEvent, LoginSession
-from .refunds import EXPLANATIONS, Decision, authorised_reservation, decide
+from .enquiries import Citation, review
+from .models import AuditEvent, Enquiry, LoginSession
+from .policy_api import ModelProvider, router as policy_router
+from .refunds import EXPLANATIONS, Decision, authorised_reservation
 
 app = FastAPI(title="OpsPilot AI", version="0.1.0")
+app.include_router(policy_router)
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 Reference = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[a-zA-Z0-9-]{1,32}$")]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
@@ -45,10 +48,10 @@ class EnquiryInput(BaseModel):
 
 
 class EnquiryResult(BaseModel):
+    enquiry_id: str
     decision: Decision
     explanation: str
-    fixture_preview: bool = True
-    citations: list = Field(default_factory=list)
+    citations: list[Citation] = Field(default_factory=list)
     permitted_next_steps: list[str] = Field(default_factory=list)
 
 
@@ -89,12 +92,24 @@ def logout(request: Request, actor: Actor, db: Db):
 
 
 @app.post("/api/v1/enquiries", response_model=EnquiryResult)
-def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, current_time: Clock):
+def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, current_time: Clock,
+            provider: ModelProvider):
     reservation = authorised_reservation(db, actor, payload.reservation_reference)
-    decision = decide(reservation, current_time) if reservation else Decision.NOT_ACCESSIBLE
+    reviewed = review(db, actor, reservation, payload.question, current_time, provider) if reservation else None
+    decision = reviewed.decision if reviewed else Decision.NOT_ACCESSIBLE
+    enquiry_id = str(uuid4())
+    if reviewed:
+        db.add(Enquiry(
+            id=enquiry_id, actor_id=actor.id, reservation_reference=reservation.reference,
+            reservation_revision=reservation.revision, decision=decision, created_at=current_time,
+            policy_version_id=reviewed.citations[0].version_id if reviewed.citations else None,
+            citation_ids=[item.chunk_id for item in reviewed.citations],
+        ))
     db.add(AuditEvent(actor_id=actor.id, event=decision, correlation_id=request.state.correlation_id,
                       occurred_at=current_time))
     db.commit()
     if not reservation:
         raise inaccessible()
-    return EnquiryResult(decision=decision, explanation=EXPLANATIONS[decision])
+    return EnquiryResult(enquiry_id=enquiry_id, decision=decision, explanation=EXPLANATIONS[decision],
+                         citations=reviewed.citations, permitted_next_steps=["manual_review"]
+                         if decision == Decision.UNDETERMINED else [])

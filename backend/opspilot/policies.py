@@ -11,6 +11,7 @@ from .database import as_utc
 from .models import EMBEDDING_DIMENSIONS, Membership, Policy, PolicyChunk, PolicyVersion, Reservation, User
 from .providers import Provider, ProviderFailure
 from .refunds import Decision
+from .reservation_contract import ReservationSnapshot
 
 RATE_PLANS = ("flexible", "non_refundable")
 HEADING = re.compile(r"^## (.{1,150}) \[([a-z][a-z0-9-]{0,79})\][ \t]*$", re.MULTILINE)
@@ -117,7 +118,7 @@ def visible_versions(db: Session, user: User):
     )
 
 
-def version_for_booking(db: Session, user: User, reservation: Reservation) -> PolicyVersion | None:
+def version_for_booking(db: Session, user: User, reservation: Reservation | ReservationSnapshot) -> PolicyVersion | None:
     if reservation.booked_policy_version is None:
         return None
     confirmed_at = as_utc(reservation.confirmed_at)

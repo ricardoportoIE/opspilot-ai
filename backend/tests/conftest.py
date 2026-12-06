@@ -10,6 +10,9 @@ from sqlalchemy.pool import StaticPool
 from opspilot.api import app
 from opspilot.database import Base, get_db, now
 from opspilot.demo import DEMO_PASSWORD, seed
+from opspilot.mcp_client import get_reservation_reader
+from opspilot.models import User
+from opspilot.refunds import authorised_reservation
 
 FIXED_TIME = datetime(2026, 12, 6, 12, tzinfo=UTC)
 
@@ -49,6 +52,9 @@ def db(test_engine):
 def client(db):
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[now] = lambda: FIXED_TIME
+    app.dependency_overrides[get_reservation_reader] = lambda: (
+        lambda actor_id, reference: authorised_reservation(db, db.get(User, actor_id), reference)
+    )
     with TestClient(app) as client:
         yield client
     app.dependency_overrides.clear()

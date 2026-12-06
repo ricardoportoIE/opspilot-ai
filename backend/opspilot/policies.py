@@ -12,6 +12,7 @@ from .models import EMBEDDING_DIMENSIONS, Membership, Policy, PolicyChunk, Polic
 from .providers import Provider, ProviderFailure
 from .refunds import Decision
 from .reservation_contract import ReservationSnapshot
+from .telemetry import span
 
 RATE_PLANS = ("flexible", "non_refundable")
 HEADING = re.compile(r"^## (.{1,150}) \[([a-z][a-z0-9-]{0,79})\][ \t]*$", re.MULTILINE)
@@ -70,7 +71,8 @@ def sections(markdown: str, rate_plan: str) -> list[Section]:
 
 
 def embeddings(provider: Provider, texts: list[str]) -> list[list[float]]:
-    vectors = provider.embed(texts)
+    with span("model.embed", model=provider.embedding_model, input_count=len(texts)):
+        vectors = provider.embed(texts)
     if len(vectors) != len(texts) or any(
         not isinstance(vector, list) or len(vector) != EMBEDDING_DIMENSIONS
         or not all(isinstance(value, (int, float)) and math.isfinite(value) for value in vector)

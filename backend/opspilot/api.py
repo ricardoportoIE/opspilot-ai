@@ -16,7 +16,9 @@ from .models import AuditEvent, Enquiry, LoginSession
 from .policy_api import ModelProvider, router as policy_router
 from .refunds import EXPLANATIONS, Decision
 from .reservation_contract import Reference
+from .telemetry import configure, correlated, log_event, span
 
+configure("opspilot-api")
 app = FastAPI(title="OpsPilot AI", version="0.1.0")
 app.include_router(policy_router)
 app.include_router(approval_router)
@@ -28,7 +30,22 @@ Reader = Annotated[ReservationReader, Depends(get_reservation_reader)]
 @app.middleware("http")
 async def correlation(request: Request, call_next):
     request.state.correlation_id = str(uuid4())
-    response = await call_next(request)
+    with correlated(request.state.correlation_id), span("http.request", method=request.method) as trace_span:
+        try:
+            response = await call_next(request)
+        except SQLAlchemyError:
+            response = JSONResponse(status_code=503, content={"detail": {
+                "code": "STORE_UNAVAILABLE", "message": "The data service is temporarily unavailable.",
+            }})
+        except Exception as error:
+            log_event("request_failed", error_type=type(error).__name__)
+            response = JSONResponse(status_code=500, content={"detail": {
+                "code": "SERVICE_UNAVAILABLE", "message": "The service could not complete this request.",
+            }})
+        route = getattr(request.scope.get("route"), "path", "unmatched")
+        trace_span.set_attribute("http.route", route)
+        trace_span.set_attribute("http.status_code", response.status_code)
+        log_event("http_request", method=request.method, route=route, status=response.status_code)
     response.headers["X-Correlation-ID"] = request.state.correlation_id
     response.headers["Cache-Control"] = "no-store"
     return response
@@ -119,7 +136,7 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
             citation_ids=[item.chunk_id for item in reviewed.citations],
         ))
     db.add(AuditEvent(actor_id=actor.id, event=decision, correlation_id=request.state.correlation_id,
-                      occurred_at=current_time))
+                      occurred_at=current_time, request_id=enquiry_id if reviewed else None, source="api"))
     db.commit()
     if not reservation:
         raise inaccessible()

@@ -16,7 +16,7 @@ def database_url() -> str:
     )
 
 
-engine = create_engine(database_url(), pool_pre_ping=True)
+engine = create_engine(database_url(), pool_pre_ping=True, hide_parameters=True)
 
 
 def get_db() -> Iterator[Session]:

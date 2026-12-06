@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .approval_api import router as approval_router
+from .case_api import router as case_router
 from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, sign_in, token_digest
 from .enquiries import Citation, review
 from .mcp_client import ReservationReader, ToolUnavailable, get_reservation_reader
@@ -25,6 +26,7 @@ configure("opspilot-api")
 app = FastAPI(title="OpsPilot AI", version="0.1.0")
 app.include_router(policy_router)
 app.include_router(approval_router)
+app.include_router(case_router)
 ALEMBIC_CONFIG = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
 EXPECTED_REVISION = ScriptDirectory.from_config(ALEMBIC_CONFIG).get_current_head()
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -136,7 +138,8 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
     if reviewed:
         db.add(Enquiry(
             id=enquiry_id, actor_id=actor.id, reservation_reference=reservation.reference,
-            reservation_revision=reservation.revision, decision=decision, created_at=current_time,
+            reservation_revision=reservation.revision, decision=decision, decision_reason=reviewed.reason,
+            created_at=current_time,
             policy_version_id=reviewed.citations[0].version_id if reviewed.citations else None,
             citation_ids=[item.chunk_id for item in reviewed.citations],
         ))

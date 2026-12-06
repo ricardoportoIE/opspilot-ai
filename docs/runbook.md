@@ -29,6 +29,12 @@ docker compose exec -T api python -m opspilot.demo replay --request-id REQUEST_I
 
 Use `DEMO-LEGACY` for a manual-review result. Compare `DEMO-FLEX` with `DEMO-NEW` to see the older and newer policy versions. The policy administration account is listed by the seed command.
 
+## Follow a manual review through to resolution
+
+1. As `staff.york`, look up `DEMO-LEGACY` and select **Send to manual review**. Repeating the referral returns the existing open case.
+2. As `supervisor.york`, open **Case centre**, select the case and use **Take case**. Request information from the requester or record a resolution with a note.
+3. Use **Refresh case** in the staff session to see the assigned supervisor, current status and recorded updates.
+
 ## Publish a policy draft
 
 Use the policy administration workspace to create a Markdown draft. A heading such as `## Supervisor review [exception-review]` identifies a passage. The publishing checks require decision clauses to match the supported wording for the rate plan. A publication window includes its start and excludes its end. [Demo policy templates](../backend/opspilot/demo_policies.py) · [Publication rules](../backend/opspilot/policies.py)

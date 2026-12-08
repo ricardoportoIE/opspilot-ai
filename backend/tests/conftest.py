@@ -14,7 +14,7 @@ from opspilot.mcp_client import get_reservation_reader
 from opspilot.models import User
 from opspilot.refunds import authorised_reservation
 
-FIXED_TIME = datetime(2026, 12, 6, 12, tzinfo=UTC)
+FIXED_TIME = datetime.now(UTC).replace(microsecond=0)
 
 
 @pytest.fixture(scope="session")

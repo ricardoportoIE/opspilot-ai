@@ -18,8 +18,8 @@ from test_enquiries import enquire
     {"kind": "partial_refund", "amount_minor": 0},
     {"kind": "partial_refund", "amount_minor": "1000"},
     {"kind": "full_refund", "amount_minor": 500},
-    {"kind": "reschedule", "check_in_at": "2026-12-07T08:00:00"},
-    {"kind": "reschedule", "check_in_at": "2026-12-06T12:00:00Z"},
+    {"kind": "reschedule", "check_in_at": (FIXED_TIME + timedelta(days=3)).replace(tzinfo=None).isoformat()},
+    {"kind": "reschedule", "check_in_at": FIXED_TIME.isoformat()},
     {"kind": "travel_credit", "amount_minor": 1000, "currency": "EUR"},
 ])
 def test_invalid_resolutions_cannot_create_drafts(client, login, selection):

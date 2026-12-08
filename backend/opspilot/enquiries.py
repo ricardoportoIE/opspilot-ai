@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -37,11 +38,13 @@ class Review:
     notice_hours: int | None = None
     evaluated_policy_id: int | None = None
     model_attempted: bool = False
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 def review(
     db: Session, actor: User, reservation: Reservation | ReservationSnapshot, question: str, current_time: datetime,
-    provider: Provider, mode: SearchMode = "hybrid",
+    provider: Provider, mode: SearchMode = "hybrid", *, allocate: Callable[[], bool] | None = None,
 ) -> Review:
     decision = decide(reservation, current_time)
     if decision == Decision.UNDETERMINED:
@@ -52,6 +55,8 @@ def review(
     decision = decide(reservation, current_time, version.refund_notice_hours)
     rule_section = RULE_SECTIONS[decision]
     canonical = policy_clauses(reservation.rate_plan, version.refund_notice_hours)[rule_section]
+    if allocate is not None and not allocate():
+        return Review(Decision.UNDETERMINED, reason="AI_BUDGET_EXHAUSTED", evaluated_policy_id=version.id)
     try:
         with span("policy.retrieve", search_mode=mode) as retrieval:
             ranked = retrieve(db, version, question, provider, mode, embedding_query=canonical)
@@ -65,18 +70,23 @@ def review(
                       evaluated_policy_id=version.id)
     wanted = next(item for item in ranked if item.id == required)
     try:
-        with span("model.assess", model=provider.chat_model):
+        with span("model.assess", **{"gen_ai.request.model": provider.chat_model}) as assessment_span:
             result = provider.assess("", decision, [
                 Evidence(chunk_id=required, heading=rule_section, passage=canonical)
             ], required)
+            if result.input_tokens is not None:
+                assessment_span.set_attribute("gen_ai.usage.input_tokens", result.input_tokens)
+                assessment_span.set_attribute("gen_ai.usage.output_tokens", result.output_tokens)
     except ProviderFailure:
         return Review(Decision.UNDETERMINED, retrieved=retrieved, reason="MODEL_UNAVAILABLE",
                       evaluated_policy_id=version.id, model_attempted=True)
     cited = result.answer.cited_chunk_ids
     if result.answer.abstain or cited != [required]:
         return Review(Decision.UNDETERMINED, retrieved=retrieved, cost_usd=result.cost_usd,
-                      reason="MODEL_ABSTAINED_OR_UNVERIFIED", evaluated_policy_id=version.id, model_attempted=True)
+                      reason="MODEL_ABSTAINED_OR_UNVERIFIED", evaluated_policy_id=version.id, model_attempted=True,
+                      input_tokens=result.input_tokens, output_tokens=result.output_tokens)
     return Review(
         decision, [citation(version, wanted)], retrieved, result.cost_usd,
         notice_hours=version.refund_notice_hours, evaluated_policy_id=version.id, model_attempted=True,
+        input_tokens=result.input_tokens, output_tokens=result.output_tokens,
     )

@@ -1,4 +1,5 @@
 from pathlib import Path
+from time import perf_counter
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -12,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
 from .approval_api import router as approval_router
+from .ai_operations import reserve_enquiry
 from .case_api import router as case_router
 from .dashboard_api import router as dashboard_router
 from .decision_details import DecisionDetails, describe
@@ -142,7 +144,9 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
             decision=Decision.UNDETERMINED, permitted_next_steps=["manual_review"],
             explanation="The reservation service is temporarily unavailable. Refer this enquiry for manual review.",
         )
-    reviewed = review(db, actor, reservation, payload.question, current_time, provider) if reservation else None
+    assessment_started = perf_counter()
+    reviewed = review(db, actor, reservation, payload.question, current_time, provider,
+                      allocate=lambda: reserve_enquiry(db, reservation.property_code, current_time)) if reservation else None
     decision = reviewed.decision if reviewed else Decision.NOT_ACCESSIBLE
     enquiry_id = str(uuid4())
     if reviewed:
@@ -160,6 +164,9 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
             prompt_version=getattr(provider, "prompt_version", PROMPT_VERSION),
             model_attempted=reviewed.model_attempted, retrieved_ids=reviewed.retrieved,
             correlation_id=request.state.correlation_id,
+            duration_ms=round((perf_counter() - assessment_started) * 1000),
+            input_tokens=reviewed.input_tokens, output_tokens=reviewed.output_tokens,
+            estimated_cost_usd=reviewed.cost_usd,
         ))
     db.add(AuditEvent(actor_id=actor.id, event=decision, correlation_id=request.state.correlation_id,
                       occurred_at=current_time, request_id=enquiry_id if reviewed else None, source="api"))

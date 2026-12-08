@@ -15,6 +15,7 @@ MANUAL_REASONS = {
     "RETRIEVAL_UNAVAILABLE": "The policy evidence could not be retrieved.",
     "DECISION_EVIDENCE_MISSING": "The evidence retrieved did not include the required decision clause.",
     "MODEL_UNAVAILABLE": "The assessment service could not verify the policy evidence.",
+    "AI_BUDGET_EXHAUSTED": "This property has reached its daily automated assessment limit.",
     "MODEL_ABSTAINED_OR_UNVERIFIED": "The assessment did not return verifiable evidence for this decision.",
 }
 BLOCKED_STATES = {

@@ -8,7 +8,17 @@ type Metrics = {
   decisions: number
   mean_decision_seconds: number | null
 }
-type Dashboard = { as_of: string; days: number; case_sla_hours: number; properties: Metrics[] }
+type Assessments = {
+  property_code: string
+  enquiries: number
+  model_attempts: number
+  manual_fallbacks: number
+  mean_duration_ms: number | null
+  input_tokens: number | null
+  output_tokens: number | null
+  estimated_cost_usd: number | null
+}
+type Dashboard = { as_of: string; days: number; case_sla_hours: number; properties: Metrics[]; assessments: Assessments[] }
 const date = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London',
 })
@@ -91,6 +101,30 @@ export function OperationsDashboard({ token, properties, openCases }: {
         </div>}
       <p>As of <time dateTime={dashboard.as_of}>{date.format(new Date(dashboard.as_of))}</time></p>
       <button className="secondary" onClick={openCases}>Open case centre</button>
+      {dashboard.assessments.length > 0 && <section className="request-actions" aria-label="AI operations">
+        <h2>AI operations</h2>
+        <div className="dashboard-table">
+          <table>
+            <caption>Assessment activity for the last {dashboard.days} days</caption>
+            <thead><tr>
+              <th scope="col">Property</th>
+              <th scope="col">Enquiries</th>
+              <th scope="col">Model attempts</th>
+              <th scope="col">Manual fallbacks</th>
+              <th scope="col">Mean time</th>
+              <th scope="col">Reported input / output tokens</th>
+              <th scope="col">Estimated chat cost (USD)</th>
+            </tr></thead>
+            <tbody>{dashboard.assessments.map(row => <tr key={row.property_code}>
+              <th scope="row">{row.property_code}</th>
+              <td>{row.enquiries}</td><td>{row.model_attempts}</td><td>{row.manual_fallbacks}</td>
+              <td>{row.mean_duration_ms === null ? '—' : `${row.mean_duration_ms} ms`}</td>
+              <td>{row.input_tokens ?? '—'} / {row.output_tokens ?? '—'}</td>
+              <td>{row.estimated_cost_usd?.toFixed(4) ?? '—'}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      </section>}
     </>}
   </section>
 }

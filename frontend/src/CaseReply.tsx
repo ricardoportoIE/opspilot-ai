@@ -13,7 +13,7 @@ type Reply = {
   can_approve: boolean
 }
 
-export function CaseReply({ token, caseId, caseRevision }: { token: string; caseId: string; caseRevision: number }) {
+export function CaseReply({ caseId, caseRevision }: { caseId: string; caseRevision: number }) {
   const [reply, setReply] = useState<Reply | null>()
   const [body, setBody] = useState('')
   const [error, setError] = useState('')
@@ -23,7 +23,7 @@ export function CaseReply({ token, caseId, caseRevision }: { token: string; case
 
   useEffect(() => {
     let active = true
-    api<Reply | null>(base, token).then(result => {
+    api<Reply | null>(base).then(result => {
       if (active) {
         setReply(result)
         setBody(result?.body ?? '')
@@ -32,13 +32,13 @@ export function CaseReply({ token, caseId, caseRevision }: { token: string; case
       if (active) setError(message(reason))
     })
     return () => { active = false }
-  }, [base, token])
+  }, [base])
 
   async function change(method: 'POST' | 'PATCH', suffix: string, data: object) {
     setBusy(true)
     setError('')
     try {
-      const result = await api<Reply>(base + suffix, token, { method, body: JSON.stringify(data) })
+      const result = await api<Reply>(base + suffix, { method, body: JSON.stringify(data) })
       setReply(result)
       setBody(result.body)
     } catch (reason) { setError(message(reason)) }

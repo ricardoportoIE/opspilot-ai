@@ -23,7 +23,7 @@ function utcInput(date: string | null | undefined) {
   return date ? new Date(date).toISOString().slice(0, 16) : ''
 }
 
-export function PolicyAdmin({ token, properties }: { token: string; properties: string[] }) {
+export function PolicyAdmin({ properties }: { properties: string[] }) {
   const [versions, setVersions] = useState<Version[]>([])
   const [editing, setEditing] = useState<EditableVersion>()
   const [simulation, setSimulation] = useState<Version>()
@@ -36,10 +36,10 @@ export function PolicyAdmin({ token, properties }: { token: string; properties: 
 
   useEffect(() => {
     let active = true
-    api<Version[]>('/policy-versions', token).then(result => { if (active) setVersions(result) })
+    api<Version[]>('/policy-versions').then(result => { if (active) setVersions(result) })
       .catch(reason => { if (active) setError(message(reason)) })
     return () => { active = false }
-  }, [token])
+  }, [])
 
   async function createDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -51,7 +51,7 @@ export function PolicyAdmin({ token, properties }: { token: string; properties: 
     setBusy(true)
     try {
       const path = editing ? `/policy-versions/${editing.id}` : '/policy-versions'
-      const version = await api<Version>(path, token, { method: editing ? 'PATCH' : 'POST', body: JSON.stringify({
+      const version = await api<Version>(path, { method: editing ? 'PATCH' : 'POST', body: JSON.stringify({
         ...fields,
         ...(!editing && imported ? { document_import_id: imported.id } : {}),
         refund_notice_hours: Number(fields.refund_notice_hours ?? 48),
@@ -90,7 +90,7 @@ export function PolicyAdmin({ token, properties }: { token: string; properties: 
     setBusy(true)
     setError('')
     try {
-      const preview = await api<ImportPreview>(`/policy-document-imports?${query}`, token, {
+      const preview = await api<ImportPreview>(`/policy-document-imports?${query}`, {
         method: 'POST', headers: { 'Content-Type': type, 'X-Document-Name': encodeURIComponent(file.name) }, body: file,
       })
       const markdown = form.elements.namedItem('markdown') as HTMLTextAreaElement
@@ -102,7 +102,7 @@ export function PolicyAdmin({ token, properties }: { token: string; properties: 
 
   async function compare(draft: Version) {
     setError('')
-    try { setChanges({ draft, data: await api<Changes>(`/policy-versions/${draft.id}/changes`, token) }) }
+    try { setChanges({ draft, data: await api<Changes>(`/policy-versions/${draft.id}/changes`) }) }
     catch (reason) { setError(message(reason)) }
   }
 
@@ -110,7 +110,7 @@ export function PolicyAdmin({ token, properties }: { token: string; properties: 
     setError('')
     setNotice('')
     setImported(undefined)
-    try { setEditing(await api<EditableVersion>(`/policy-versions/${id}`, token)) }
+    try { setEditing(await api<EditableVersion>(`/policy-versions/${id}`)) }
     catch (reason) { setError(message(reason)) }
   }
 
@@ -120,7 +120,7 @@ export function PolicyAdmin({ token, properties }: { token: string; properties: 
     setBusy(true)
     try {
       const suffix = asSuccessor ? '?replace_open_window=true' : ''
-      const version = await api<Version>(`/policy-versions/${id}/publish${suffix}`, token, { method: 'POST' })
+      const version = await api<Version>(`/policy-versions/${id}/publish${suffix}`, { method: 'POST' })
       setVersions(previous => previous.map(item => item.id === version.id ? version : item))
       if (simulation?.id === id) setSimulation(undefined)
       if (changes?.draft.id === id) setChanges(undefined)
@@ -193,7 +193,7 @@ export function PolicyAdmin({ token, properties }: { token: string; properties: 
         </li>)}
       </ul>
     </section>
-    {simulation && <PolicySimulator key={simulation.id} token={token} version={simulation}
+    {simulation && <PolicySimulator key={simulation.id} version={simulation}
       close={() => setSimulation(undefined)} />}
     {changes && <section className="card result">
       <h2>Section changes for {changes.draft.label}</h2>

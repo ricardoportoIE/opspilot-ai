@@ -1,6 +1,6 @@
 import { StrictMode, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, message } from './api'
+import { api, ApiError, message } from './api'
 import { CaseCentre } from './CaseCentre'
 import { AssessmentAudit } from './AssessmentAudit'
 import { DecisionDetails, type DecisionFacts, type PmsDetails } from './DecisionDetails'
@@ -35,7 +35,7 @@ const roles: Record<string, string> = {
 }
 
 function App() {
-  const [token, setToken] = useState(() => sessionStorage.getItem('opspilot-session') ?? '')
+  const [loadingSession, setLoadingSession] = useState(true)
   const [signInOptions, setSignInOptions] = useState<{ corporate: boolean; demo_password: boolean }>()
   const [user, setUser] = useState<User>()
   const [error, setError] = useState('')
@@ -45,51 +45,56 @@ function App() {
   const [workspaceTab, setWorkspaceTab] = useState<'home' | 'enquiry' | 'cases' | 'operations'>('home')
   const dialogue = useRef<HTMLDialogElement>(null)
   const lastEnquiry = useRef<EnquiryInput>(null)
-  const sessionToken = useRef(token)
+  const sessionGeneration = useRef(0)
+  const started = useRef(false)
 
   useEffect(() => {
     if (passage && !dialogue.current?.open) dialogue.current?.showModal()
   }, [passage])
 
   useEffect(() => {
-    if (!token) return
-    let active = true
-    api<User>('/me', token).then(account => { if (active) setUser(account) }).catch(() => {
-      if (active) signOut()
-    })
-    return () => { active = false }
-  }, [token])
-
-  useEffect(() => {
-    api<{ corporate: boolean; demo_password: boolean }>('/sso/config', '')
+    if (started.current) return
+    started.current = true
+    sessionStorage.removeItem('opspilot-session')
+    api<{ corporate: boolean; demo_password: boolean }>('/sso/config')
       .then(setSignInOptions).catch(reason => setError(message(reason)))
     const url = new URL(window.location.href)
-    if (url.searchParams.get('sso') !== '1') return
-    url.searchParams.delete('sso')
-    window.history.replaceState(null, '', url.href)
-    setBusy(true)
-    api<{ token: string }>('/sso/exchange', '', { method: 'POST' })
-      .then(rememberSession).catch(reason => setError(message(reason))).finally(() => setBusy(false))
+    const corporateReturn = url.searchParams.get('sso') === '1'
+    if (corporateReturn) {
+      url.searchParams.delete('sso')
+      window.history.replaceState(null, '', url.href)
+    }
+    async function restoreSession() {
+      try {
+        if (corporateReturn) await api('/sso/exchange', { method: 'POST' })
+        setUser(await api<User>('/me'))
+      } catch (reason) {
+        if (corporateReturn || !(reason instanceof ApiError && reason.status === 401)) setError(message(reason))
+      } finally {
+        setLoadingSession(false)
+      }
+    }
+    void restoreSession()
   }, [])
 
   function signOut() {
-    sessionToken.current = ''
+    sessionGeneration.current += 1
     lastEnquiry.current = null
-    sessionStorage.removeItem('opspilot-session')
-    setToken('')
     setUser(undefined)
     setResult(undefined)
     setPassage(undefined)
     setWorkspaceTab('home')
     setError('')
+    setBusy(false)
   }
 
   async function endSession() {
     try {
-      await api('/sessions/current', token, { method: 'DELETE' })
+      await api('/sessions/current', { method: 'DELETE' })
       signOut()
     } catch (reason) {
-      setError(message(reason))
+      if (reason instanceof ApiError && reason.status === 401) signOut()
+      else setError(message(reason))
     }
   }
 
@@ -99,21 +104,16 @@ function App() {
     setBusy(true)
     const form = Object.fromEntries(new FormData(event.currentTarget))
     try {
-      const session = await api<{ token: string }>('/sessions', '', {
+      await api('/sessions?browser=true', {
         method: 'POST', body: JSON.stringify(form),
       })
-      rememberSession(session)
+      sessionGeneration.current += 1
+      setUser(await api<User>('/me'))
     } catch (reason) {
       setError(message(reason))
     } finally {
       setBusy(false)
     }
-  }
-
-  function rememberSession(session: { token: string }) {
-    sessionStorage.setItem('opspilot-session', session.token)
-    sessionToken.current = session.token
-    setToken(session.token)
   }
 
   async function enquire(event: FormEvent<HTMLFormElement>) {
@@ -122,50 +122,54 @@ function App() {
     setResult(undefined)
     setPassage(undefined)
     setBusy(true)
+    const generation = sessionGeneration.current
     const form = new FormData(event.currentTarget)
     const payload = {
       reservation_reference: String(form.get('reservation_reference')).trim(),
       question: String(form.get('question')),
     }
     try {
-      const decision = await api<Enquiry>('/enquiries', token, { method: 'POST', body: JSON.stringify(payload) })
-      if (sessionToken.current === token) {
+      const decision = await api<Enquiry>('/enquiries', { method: 'POST', body: JSON.stringify(payload) })
+      if (sessionGeneration.current === generation) {
         lastEnquiry.current = payload
         setResult(decision)
       }
     } catch (reason) {
-      setError(message(reason))
+      if (sessionGeneration.current === generation) setError(message(reason))
     } finally {
-      setBusy(false)
+      if (sessionGeneration.current === generation) setBusy(false)
     }
   }
 
   async function refreshFromPms() {
     const payload = lastEnquiry.current
     if (!result?.pms?.can_refresh || !payload || busy) return
+    const generation = sessionGeneration.current
     setBusy(true)
     setError('')
     try {
-      await api(`/pms/reservations/${encodeURIComponent(payload.reservation_reference)}/refresh`, token, { method: 'POST' })
-      if (sessionToken.current !== token) return
+      await api(`/pms/reservations/${encodeURIComponent(payload.reservation_reference)}/refresh`, { method: 'POST' })
+      if (sessionGeneration.current !== generation) return
       setResult(undefined)
       setPassage(undefined)
-      const decision = await api<Enquiry>('/enquiries', token, { method: 'POST', body: JSON.stringify(payload) })
-      if (sessionToken.current === token) setResult(decision)
+      const decision = await api<Enquiry>('/enquiries', { method: 'POST', body: JSON.stringify(payload) })
+      if (sessionGeneration.current === generation) setResult(decision)
     } catch (reason) {
-      if (sessionToken.current === token) setError(message(reason))
+      if (sessionGeneration.current === generation) setError(message(reason))
     } finally {
-      if (sessionToken.current === token) setBusy(false)
+      if (sessionGeneration.current === generation) setBusy(false)
     }
   }
 
   async function readPassage(path: string) {
+    const generation = sessionGeneration.current
     setPassage(undefined)
     setError('')
     try {
-      setPassage(await api<Passage>(path, token))
+      const selected = await api<Passage>(path)
+      if (sessionGeneration.current === generation) setPassage(selected)
     } catch (reason) {
-      setError(message(reason))
+      if (sessionGeneration.current === generation) setError(message(reason))
     }
   }
 
@@ -175,7 +179,7 @@ function App() {
   const showOperations = supervisor && workspaceTab === 'operations'
   const showQueue = supervisor && workspaceTab === 'home'
   const showEnquiry = !!operational && !showQueue && !showCases && !showOperations
-  const showSignIn = !user && !token
+  const showSignIn = !user && !loadingSession
 
   return <>
     <a className="skip" href="#content">Skip to content</a>
@@ -209,20 +213,20 @@ function App() {
           {error && <p role="alert" className="error">{error}</p>}
         </section>
       </div>}
-      {!user && token && <p className="card" role="status">Opening workspace…</p>}
-      {user?.role === 'policy_admin' && <PolicyAdmin token={token} properties={user.properties} />}
+      {loadingSession && <p className="card" role="status">Opening workspace…</p>}
+      {user?.role === 'policy_admin' && <PolicyAdmin properties={user.properties} />}
       {operational && <nav aria-label="Reservation workspace" className="workspace-nav">
         {supervisor && <button aria-pressed={showQueue} onClick={() => setWorkspaceTab('home')}>Approval queue</button>}
         <button aria-pressed={showEnquiry} onClick={() => setWorkspaceTab('enquiry')}>Reservation enquiries</button>
         <button aria-pressed={showCases} onClick={() => setWorkspaceTab('cases')}>Case centre</button>
         {supervisor && <button aria-pressed={showOperations} onClick={() => setWorkspaceTab('operations')}>Operations dashboard</button>}
       </nav>}
-      {showOperations && <OperationsDashboard token={token} properties={user.properties}
+      {showOperations && <OperationsDashboard properties={user.properties}
         openCases={() => setWorkspaceTab('cases')} />}
       {showEnquiry && <section className="card">
         <h1>Reservation enquiry</h1>
         <p>Check whether a reservation qualifies for a refund.</p>
-        <div className="notice">Local demonstration. Use synthetic references only.</div>
+        {signInOptions?.demo_password && <div className="notice">Local demonstration. Use synthetic references only.</div>}
         <form onSubmit={enquire}>
           <label>Reservation reference<input name="reservation_reference" placeholder="DEMO-FLEX" maxLength={32} required /></label>
           <label>Question<textarea name="question" defaultValue="Does this reservation qualify for a refund?" maxLength={500} required /></label>
@@ -234,7 +238,7 @@ function App() {
         <h2>{labels[result.decision] ?? result.decision}</h2>
         <p>{result.explanation}</p>
         {result.details && <DecisionDetails facts={result.details} pms={result.pms} busy={busy} onRefresh={refreshFromPms} />}
-        {supervisor && result.enquiry_id && <AssessmentAudit key={result.enquiry_id} token={token} enquiryId={result.enquiry_id} />}
+        {supervisor && result.enquiry_id && <AssessmentAudit key={result.enquiry_id} enquiryId={result.enquiry_id} />}
         {result.citations.length > 0 && <ul aria-label="Policy citations">
           {result.citations.map(item => {
             const path = `/policies/${item.version_id}/sections/${item.section_id}`
@@ -245,10 +249,10 @@ function App() {
           })}
         </ul>}
       </section>}
-      {operational && <CaseCentre token={token} active={showCases}
+      {operational && <CaseCentre active={showCases}
         enquiryId={showEnquiry && result?.permitted_next_steps.includes('manual_review') ? result.enquiry_id ?? undefined : undefined}
         openCentre={() => setWorkspaceTab('cases')} />}
-      {operational && !showCases && !showOperations && <ExceptionWorkflow token={token} role={user.role} properties={user.properties}
+      {operational && !showCases && !showOperations && <ExceptionWorkflow role={user.role} properties={user.properties}
         enquiry={showEnquiry ? result : undefined} readPassage={readPassage} showQueue={!!showQueue} />}
       <dialog ref={dialogue} aria-labelledby="citation-heading" onClose={() => setPassage(undefined)}>
         {passage && <>

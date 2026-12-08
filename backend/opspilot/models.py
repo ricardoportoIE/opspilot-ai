@@ -86,6 +86,14 @@ class OIDCExchange(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class SignInRateLimit(Base):
+    __tablename__ = "sign_in_rate_limits"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    window: Mapped[int] = mapped_column(index=True)
+    attempts: Mapped[int]
+
+
 class LoginSession(Base):
     __tablename__ = "sessions"
 

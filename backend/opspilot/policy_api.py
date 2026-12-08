@@ -1,9 +1,11 @@
 import json
+import os
 import re
 import subprocess
 import sys
 from datetime import datetime, timedelta
 from hashlib import sha256
+from threading import BoundedSemaphore
 from typing import Annotated, Literal
 from urllib.parse import unquote
 from uuid import UUID, uuid4
@@ -16,15 +18,16 @@ from starlette.concurrency import run_in_threadpool
 
 from .enquiries import citation
 from .identity import Actor, Clock, Db, fail, inaccessible
+from .http_security import MAX_DOCUMENT_BODY
 from .models import AuditEvent, Policy, PolicyChunk, PolicyDocumentImport, PolicyVersion, Property, User
 from .policies import RULE_SECTIONS, PolicyError, policy_clauses, publish, sections, visible_versions
-from .policy_documents import MAX_BYTES
 from .providers import Provider, ProviderFailure, get_provider
 from .refunds import DEFAULT_NOTICE_HOURS, Decision, decide
 from .reservation_contract import ReservationSnapshot
 
 router = APIRouter(prefix="/api/v1")
 ModelProvider = Annotated[Provider, Depends(get_provider)]
+DOCUMENT_SLOTS = BoundedSemaphore(2)
 
 
 class PolicyContent(BaseModel):
@@ -205,17 +208,22 @@ async def import_policy_document(
     filename = re.sub(r"[^a-zA-Z0-9._ -]", "_", name).strip(" .")[:120] or "policy." + kind
     data = bytearray()
     async for piece in request.stream():
-        if len(data) + len(piece) > MAX_BYTES:
+        if len(data) + len(piece) > MAX_DOCUMENT_BODY:
             raise fail(413, "DOCUMENT_TOO_LARGE", "Choose a document no larger than 2 MiB.")
         data.extend(piece)
+    if not DOCUMENT_SLOTS.acquire(blocking=False):
+        raise fail(429, "DOCUMENT_IMPORT_BUSY", "Document processing is busy. Try again shortly.")
     try:
         extracted = await run_in_threadpool(
             subprocess.run, [sys.executable, "-m", "opspilot.policy_documents", kind], input=data,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=True,
+            env={"PYTHONUTF8": "1", **{key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR") if key in os.environ}},
         )
         blocks = json.loads(extracted.stdout)
     except (OSError, ValueError, subprocess.SubprocessError):
         raise fail(422, "DOCUMENT_UNREADABLE", "Choose a readable, unencrypted document with selectable text.") from None
+    finally:
+        DOCUMENT_SLOTS.release()
     passages = []
     anchors = {}
     rules = policy_clauses(rate_plan, notice_hours)

@@ -26,6 +26,7 @@ def test_corporate_flow_checks_id_token_and_uses_a_one_time_browser_exchange(cli
     db.add(OIDCIdentity(issuer=ISSUER, subject="subject-42", user_id=user.id))
     db.commit()
     monkeypatch.setenv("OPSPILOT_DEMO", "false")
+    monkeypatch.setenv("OPSPILOT_PUBLIC_ORIGIN", "https://testserver")
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
     public["kid"] = "test-key"
@@ -57,14 +58,16 @@ def test_corporate_flow_checks_id_token_and_uses_a_one_time_browser_exchange(cli
     result = client.get(callback, params=params, follow_redirects=False)
     if not valid:
         assert result.status_code == 401
-        assert client.post("/api/v1/sso/exchange").status_code == 401
+        assert client.post("/api/v1/sso/exchange", headers={"Origin": "https://testserver"}).status_code == 401
         return
     assert result.status_code == 303
     assert result.headers["location"] == "/?sso=1"
     assert client.get(callback, params=params).status_code == 401
-    token = client.post("/api/v1/sso/exchange").json()["token"]
-    assert client.post("/api/v1/sso/exchange").status_code == 401
-    me = client.get("/api/v1/me", headers={"Authorization": f"Bearer {token}"}).json()
+    exchange = client.post("/api/v1/sso/exchange", headers={"Origin": "https://testserver"})
+    assert exchange.status_code == 200 and exchange.json() == {"username": "supervisor.york", "role": "supervisor"}
+    assert "__Host-opspilot_session=" in exchange.headers["set-cookie"]
+    assert client.post("/api/v1/sso/exchange", headers={"Origin": "https://testserver"}).status_code == 401
+    me = client.get("https://testserver/api/v1/me").json()
     assert me["organisation"] == "DEMO" and me["properties"] == ["YORK"]
 
 

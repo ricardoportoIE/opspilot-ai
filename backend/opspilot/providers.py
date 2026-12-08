@@ -18,6 +18,10 @@ PROMPT = (
     "Use only the supplied chunk identifiers, put supporting evidence first and abstain if evidence is "
     "missing, ambiguous or contradictory. Use British English. You have no tools."
 )
+PROMPTS = {
+    PROMPT_VERSION: PROMPT,
+    "refund-evidence-v2": PROMPT + " Cite the clause that establishes the outcome before any contextual passages.",
+}
 
 
 class ProviderFailure(Exception):
@@ -58,6 +62,11 @@ class FakeProvider:
     embedding_model = "fake-word-hash-128-v1"
     chat_model = "fake-evidence-selector-v1"
 
+    def __init__(self, prompt_version: str = PROMPT_VERSION):
+        if prompt_version not in PROMPTS:
+            raise ValueError("Unknown prompt version.")
+        self.prompt_version = prompt_version
+
     def embed(self, texts: list[str]) -> list[list[float]]:
         vectors = []
         for value in texts:
@@ -76,9 +85,12 @@ class FakeProvider:
 
 
 class OpenAIProvider:
-    def __init__(self):
+    def __init__(self, chat_model: str | None = None, prompt_version: str = PROMPT_VERSION):
+        if prompt_version not in PROMPTS:
+            raise ValueError("Unknown prompt version.")
         self.embedding_model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
-        self.chat_model = os.getenv("OPENAI_CHAT_MODEL", "gpt-4.1-mini")
+        self.chat_model = chat_model or os.getenv("OPENAI_CHAT_MODEL", "gpt-4.1-mini")
+        self.prompt_version = prompt_version
         self._key = os.getenv("OPENAI_API_KEY")
 
     def _post(self, path: str, payload: dict) -> dict:
@@ -116,7 +128,7 @@ class OpenAIProvider:
         result = self._post("chat/completions", {
             "model": self.chat_model,
             "messages": [
-                {"role": "system", "content": PROMPT},
+                {"role": "system", "content": PROMPTS[self.prompt_version]},
                 {"role": "user", "content": json.dumps({
                     "question": question, "decision": decision,
                     "evidence": [item.model_dump() for item in evidence],

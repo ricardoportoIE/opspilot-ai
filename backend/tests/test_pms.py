@@ -15,9 +15,10 @@ PATH = "/api/v1/pms/reservations"
 HOTEL = "SANDBOX1"
 REFERENCE = "DEMO-PMS"
 EXTERNAL_ID = "12345"
+ARRIVAL = (FIXED_TIME + timedelta(days=1)).date().isoformat()
 
 
-def oracle_payload(*, hotel=HOTEL, reservation=EXTERNAL_ID, status="Reserved", arrival="2026-12-08"):
+def oracle_payload(*, hotel=HOTEL, reservation=EXTERNAL_ID, status="Reserved", arrival=ARRIVAL):
     return {"reservations": {"reservation": [{
         "hotelId": hotel,
         "reservationIdList": [{"id": reservation, "type": "Reservation"},
@@ -68,7 +69,7 @@ def test_refresh_is_a_scoped_get_and_preserves_the_booked_policy(client, db, log
     updated = db.get(Reservation, REFERENCE)
     assert updated.revision == revision + 1 and updated.booked_policy_version == policy_id
     assert updated.status == "checked_in"
-    assert as_utc(updated.check_in).date().isoformat() == "2026-12-08"
+    assert as_utc(updated.check_in).date().isoformat() == ARRIVAL
     decision = enquire(client, staff, REFERENCE).json()
     assert decision["decision"] == "NOT_ELIGIBLE"
     assert decision["pms"]["last_synced_at"] == response.json()["last_synced_at"]

@@ -1,6 +1,6 @@
 from pathlib import Path
 from typing import Annotated
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -15,15 +15,16 @@ from .approval_api import router as approval_router
 from .case_api import router as case_router
 from .dashboard_api import router as dashboard_router
 from .decision_details import DecisionDetails, describe
-from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, sign_in, token_digest
+from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, property_access, sign_in, token_digest
 from .enquiries import Citation, review
 from .mcp_client import ReservationReader, ToolUnavailable, get_reservation_reader
-from .models import AuditEvent, Enquiry, LoginSession, Property
+from .models import AssessmentAudit, AuditEvent, Enquiry, LoginSession, Property
 from .policy_api import ModelProvider, router as policy_router
 from .pms_api import PmsDetails, PmsReader, describe_pms, router as pms_router
 from .refunds import EXPLANATIONS, Decision
 from .reservation_contract import Reference
 from .resolutions import ResolutionOptions
+from .providers import PROMPT_VERSION
 from .telemetry import configure, correlated, log_event, span
 
 configure("opspilot-api")
@@ -152,6 +153,14 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
             policy_version_id=reviewed.citations[0].version_id if reviewed.citations else None,
             citation_ids=[item.chunk_id for item in reviewed.citations],
         ))
+        db.flush()
+        db.add(AssessmentAudit(
+            enquiry_id=enquiry_id, property_code=reservation.property_code, policy_version_id=reviewed.evaluated_policy_id,
+            chat_model=provider.chat_model, embedding_model=provider.embedding_model,
+            prompt_version=getattr(provider, "prompt_version", PROMPT_VERSION),
+            model_attempted=reviewed.model_attempted, retrieved_ids=reviewed.retrieved,
+            correlation_id=request.state.correlation_id,
+        ))
     db.add(AuditEvent(actor_id=actor.id, event=decision, correlation_id=request.state.correlation_id,
                       occurred_at=current_time, request_id=enquiry_id if reviewed else None, source="api"))
     db.commit()
@@ -165,3 +174,18 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
     return EnquiryResult(enquiry_id=enquiry_id, decision=decision, explanation=EXPLANATIONS[decision],
                          citations=reviewed.citations, permitted_next_steps=next_steps.get(decision, []),
                          details=details, resolution_options=options, pms=describe_pms(pms_reader, reservation, actor.role))
+
+
+@app.get("/api/v1/enquiries/{enquiry_id}/assessment-audit")
+def assessment_audit(enquiry_id: UUID, actor: Actor, db: Db):
+    audit = db.get(AssessmentAudit, str(enquiry_id))
+    if audit is None or not property_access(db, actor, audit.property_code, roles=("supervisor",)):
+        raise inaccessible()
+    enquiry = db.get(Enquiry, audit.enquiry_id)
+    return {
+        "decision": enquiry.decision, "reason": enquiry.decision_reason,
+        "property_code": audit.property_code, "policy_version_id": audit.policy_version_id,
+        "model": audit.chat_model, "embedding_model": audit.embedding_model, "prompt_version": audit.prompt_version,
+        "model_attempted": audit.model_attempted, "retrieved_ids": audit.retrieved_ids,
+        "cited_ids": enquiry.citation_ids, "correlation_id": audit.correlation_id,
+    }

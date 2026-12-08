@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .models import PolicyChunk, PolicyVersion, Reservation, User
-from .policies import RULE_SECTIONS, SearchMode, retrieve, version_for_booking
+from .policies import RULE_SECTIONS, SearchMode, policy_clauses, retrieve, version_for_booking
 from .providers import Evidence, Provider, ProviderFailure
 from .refunds import Decision, decide
 from .reservation_contract import ReservationSnapshot
@@ -35,6 +35,8 @@ class Review:
     cost_usd: float | None = None
     reason: str | None = None
     notice_hours: int | None = None
+    evaluated_policy_id: int | None = None
+    model_attempted: bool = False
 
 
 def review(
@@ -48,30 +50,33 @@ def review(
     if version is None:
         return Review(Decision.UNDETERMINED, reason="APPLICABLE_POLICY_UNAVAILABLE")
     decision = decide(reservation, current_time, version.refund_notice_hours)
+    rule_section = RULE_SECTIONS[decision]
+    canonical = policy_clauses(reservation.rate_plan, version.refund_notice_hours)[rule_section]
     try:
         with span("policy.retrieve", search_mode=mode) as retrieval:
-            ranked = retrieve(db, version, question, provider, mode)
+            ranked = retrieve(db, version, question, provider, mode, embedding_query=canonical)
             retrieval.set_attribute("opspilot.candidate_count", len(ranked))
     except ProviderFailure:
-        return Review(Decision.UNDETERMINED, reason="RETRIEVAL_UNAVAILABLE")
+        return Review(Decision.UNDETERMINED, reason="RETRIEVAL_UNAVAILABLE", evaluated_policy_id=version.id)
     retrieved = [item.id for item in ranked]
-    required = next((item.id for item in ranked if item.section_id == RULE_SECTIONS[decision]), None)
+    required = next((item.id for item in ranked if item.section_id == rule_section and item.passage == canonical), None)
     if required is None:
-        return Review(Decision.UNDETERMINED, retrieved=retrieved, reason="DECISION_EVIDENCE_MISSING")
-    wanted = {item.id: item for item in ranked}
+        return Review(Decision.UNDETERMINED, retrieved=retrieved, reason="DECISION_EVIDENCE_MISSING",
+                      evaluated_policy_id=version.id)
+    wanted = next(item for item in ranked if item.id == required)
     try:
         with span("model.assess", model=provider.chat_model):
-            result = provider.assess(question, decision, [
-                Evidence(chunk_id=item.id, heading=item.heading, passage=item.passage) for item in ranked
+            result = provider.assess("", decision, [
+                Evidence(chunk_id=required, heading=rule_section, passage=canonical)
             ], required)
     except ProviderFailure:
-        return Review(Decision.UNDETERMINED, retrieved=retrieved, reason="MODEL_UNAVAILABLE")
+        return Review(Decision.UNDETERMINED, retrieved=retrieved, reason="MODEL_UNAVAILABLE",
+                      evaluated_policy_id=version.id, model_attempted=True)
     cited = result.answer.cited_chunk_ids
-    if (result.answer.abstain or required not in cited or len(cited) != len(set(cited))
-            or any(item not in wanted for item in cited)):
+    if result.answer.abstain or cited != [required]:
         return Review(Decision.UNDETERMINED, retrieved=retrieved, cost_usd=result.cost_usd,
-                      reason="MODEL_ABSTAINED_OR_UNVERIFIED")
+                      reason="MODEL_ABSTAINED_OR_UNVERIFIED", evaluated_policy_id=version.id, model_attempted=True)
     return Review(
-        decision, [citation(version, wanted[item]) for item in cited], retrieved, result.cost_usd,
-        notice_hours=version.refund_notice_hours,
+        decision, [citation(version, wanted)], retrieved, result.cost_usd,
+        notice_hours=version.refund_notice_hours, evaluated_policy_id=version.id, model_attempted=True,
     )

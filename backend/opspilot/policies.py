@@ -119,7 +119,12 @@ def publish(
     if overlaps and (len(overlaps) != 1 or replace_open_window_at is None):
         raise PolicyError("The effective window overlaps a published version for this property and rate plan.")
     parsed = sections(version.markdown, policy.rate_plan, version.refund_notice_hours)
-    vectors = embeddings(provider, [f"{item.heading}\n{item.passage}" for item in parsed])
+    rules = policy_clauses(policy.rate_plan, version.refund_notice_hours)
+    if getattr(provider, "external", False):
+        indexing_texts = [rules.get(item.section_id, "Hotel reservation policy context") for item in parsed]
+    else:
+        indexing_texts = [f"{item.heading}\n{item.passage}" for item in parsed]
+    vectors = embeddings(provider, indexing_texts)
     if overlaps:
         close_open_window(db, overlaps[0], version, replace_open_window_at)
     db.add_all([
@@ -164,7 +169,8 @@ SearchMode = Literal["text", "vector", "hybrid"]
 
 
 def retrieve(
-    db: Session, version: PolicyVersion, question: str, provider: Provider, mode: SearchMode = "hybrid"
+    db: Session, version: PolicyVersion, question: str, provider: Provider, mode: SearchMode = "hybrid",
+    *, embedding_query: str | None = None,
 ) -> list[PolicyChunk]:
     scope = select(PolicyChunk).where(PolicyChunk.version_id == version.id)
     if db.get_bind().dialect.name == "sqlite":
@@ -184,7 +190,7 @@ def retrieve(
     if mode in {"vector", "hybrid"}:
         if version.embedding_model != provider.embedding_model:
             raise ProviderFailure("The available policy uses a different embedding model.")
-        vector = embeddings(provider, [question])[0]
+        vector = embeddings(provider, [embedding_query or "Hotel reservation refund policy"])[0]
         distance = PolicyChunk.embedding.cosine_distance(vector)
         vector_rows = db.scalars(scope.order_by(distance, PolicyChunk.id).limit(5)).all()
     scores: dict[int, float] = {}

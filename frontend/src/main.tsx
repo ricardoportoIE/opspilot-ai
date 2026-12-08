@@ -13,6 +13,7 @@ import './styles.css'
 type User = { username: string; role: string; properties: string[]; organisation: string }
 type Citation = {
   version_id: number; version: string; section_id: string; chunk_id: number; title: string; heading: string
+  source_name?: string | null; source_location?: string | null
 }
 type Passage = { citation: Citation; passage: string }
 type Enquiry = {
@@ -256,6 +257,7 @@ function App() {
             <form method="dialog"><button className="text-button">Close</button></form>
           </div>
           <p>{passage.citation.title} · {passage.citation.version}</p>
+          {passage.citation.source_name && <p>{passage.citation.source_name} · {passage.citation.source_location}</p>}
           <p className="passage">{passage.passage}</p>
         </>}
       </dialog>

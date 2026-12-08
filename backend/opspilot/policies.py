@@ -2,13 +2,14 @@ import math
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from hashlib import sha256
 from typing import Literal
 
 from sqlalchemy import func, literal_column, or_, select
 from sqlalchemy.orm import Session
 
 from .database import as_utc
-from .models import EMBEDDING_DIMENSIONS, Membership, Policy, PolicyChunk, PolicyVersion, Reservation, User
+from .models import EMBEDDING_DIMENSIONS, Membership, Policy, PolicyChunk, PolicyDocumentImport, PolicyVersion, Reservation, User
 from .providers import Provider, ProviderFailure
 from .refunds import DEFAULT_NOTICE_HOURS, Decision
 from .reservation_contract import ReservationSnapshot
@@ -127,11 +128,15 @@ def publish(
     vectors = embeddings(provider, indexing_texts)
     if overlaps:
         close_open_window(db, overlaps[0], version, replace_open_window_at)
-    db.add_all([
-        PolicyChunk(version_id=version.id, section_id=item.section_id, heading=item.heading,
-                    passage=item.passage, embedding=vector)
-        for item, vector in zip(parsed, vectors, strict=True)
-    ])
+    imported = db.get(PolicyDocumentImport, version.document_import_id) if version.document_import_id else None
+    for item, vector in zip(parsed, vectors, strict=True):
+        anchor = imported.anchors.get(item.section_id) if imported and imported.property_code == policy.property_code else None
+        preserved = anchor and sha256(item.passage.encode()).hexdigest() == anchor["sha256"]
+        db.add(PolicyChunk(
+            version_id=version.id, section_id=item.section_id, heading=item.heading, passage=item.passage, embedding=vector,
+            source_name=imported.filename if preserved else None,
+            source_location=anchor["location"] if preserved else None,
+        ))
     db.flush()
     version.embedding_model = provider.embedding_model
     version.status = "published"

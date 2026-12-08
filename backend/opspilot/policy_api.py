@@ -1,15 +1,24 @@
+import json
+import re
+import subprocess
+import sys
 from datetime import datetime, timedelta
+from hashlib import sha256
 from typing import Annotated, Literal
+from urllib.parse import unquote
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
+from starlette.concurrency import run_in_threadpool
 
 from .enquiries import citation
 from .identity import Actor, Clock, Db, fail, inaccessible
-from .models import AuditEvent, Policy, PolicyChunk, PolicyVersion, Property, User
-from .policies import RULE_SECTIONS, PolicyError, publish, sections, visible_versions
+from .models import AuditEvent, Policy, PolicyChunk, PolicyDocumentImport, PolicyVersion, Property, User
+from .policies import RULE_SECTIONS, PolicyError, policy_clauses, publish, sections, visible_versions
+from .policy_documents import MAX_BYTES
 from .providers import Provider, ProviderFailure, get_provider
 from .refunds import DEFAULT_NOTICE_HOURS, Decision, decide
 from .reservation_contract import ReservationSnapshot
@@ -31,6 +40,7 @@ class PolicyContent(BaseModel):
 class PolicyDraft(PolicyContent):
     property_code: Annotated[str, StringConstraints(pattern=r"^[A-Z0-9-]{1,20}$")]
     rate_plan: Literal["flexible", "non_refundable"]
+    document_import_id: UUID | None = None
 
 
 class PolicySummary(BaseModel):
@@ -116,6 +126,11 @@ def create_draft(payload: PolicyDraft, actor: Actor, db: Db):
     validate_window(payload, payload.rate_plan)
     if db.scalar(managed_properties(actor).where(Property.code == payload.property_code)) is None:
         raise fail(422, "INVALID_PROPERTY", "Select a property in your organisation.")
+    import_id = str(payload.document_import_id) if payload.document_import_id else None
+    if import_id:
+        imported = db.get(PolicyDocumentImport, import_id)
+        if imported is None or imported.actor_id != actor.id or imported.property_code != payload.property_code:
+            raise inaccessible()
     policy = db.scalar(select(Policy).where(
         Policy.property_code == payload.property_code, Policy.rate_plan == payload.rate_plan
     ))
@@ -124,7 +139,8 @@ def create_draft(payload: PolicyDraft, actor: Actor, db: Db):
             policy = Policy(property_code=payload.property_code, rate_plan=payload.rate_plan)
             db.add(policy)
             db.flush()
-        version = PolicyVersion(policy_id=policy.id, **payload.model_dump(exclude={"property_code", "rate_plan"}))
+        version = PolicyVersion(policy_id=policy.id, document_import_id=import_id,
+                                **payload.model_dump(exclude={"property_code", "rate_plan", "document_import_id"}))
         db.add(version)
         db.commit()
     except IntegrityError:
@@ -168,6 +184,82 @@ def simulate_outcome(version: PolicyVersion, snapshot: ReservationSnapshot, curr
         version=version.label, refund_notice_hours=version.refund_notice_hours, decision=decision,
         evidence_supported=any(section.section_id == RULE_SECTIONS.get(decision) for section in parsed),
     )
+
+
+@router.post("/policy-document-imports", status_code=201)
+async def import_policy_document(
+    request: Request, actor: Actor, db: Db, property_code: str,
+    rate_plan: Literal["flexible", "non_refundable"], notice_hours: int = DEFAULT_NOTICE_HOURS,
+):
+    admin_only(actor)
+    if db.scalar(managed_properties(actor).where(Property.code == property_code)) is None:
+        raise inaccessible()
+    if notice_hours < 1 or notice_hours > 720 or rate_plan == "non_refundable" and notice_hours != DEFAULT_NOTICE_HOURS:
+        raise fail(422, "INVALID_NOTICE", "Check the notice hours for the selected rate plan.")
+    types = {"application/pdf": "pdf",
+             "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx"}
+    kind = types.get(request.headers.get("content-type"))
+    if kind is None:
+        raise fail(415, "UNSUPPORTED_DOCUMENT", "Choose a PDF or Word document.")
+    name = unquote(request.headers.get("x-document-name", "policy." + kind))
+    filename = re.sub(r"[^a-zA-Z0-9._ -]", "_", name).strip(" .")[:120] or "policy." + kind
+    data = bytearray()
+    async for piece in request.stream():
+        if len(data) + len(piece) > MAX_BYTES:
+            raise fail(413, "DOCUMENT_TOO_LARGE", "Choose a document no larger than 2 MiB.")
+        data.extend(piece)
+    try:
+        extracted = await run_in_threadpool(
+            subprocess.run, [sys.executable, "-m", "opspilot.policy_documents", kind], input=data,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=8, check=True,
+        )
+        blocks = json.loads(extracted.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise fail(422, "DOCUMENT_UNREADABLE", "Choose a readable, unencrypted document with selectable text.") from None
+    passages = []
+    anchors = {}
+    rules = policy_clauses(rate_plan, notice_hours)
+    for location, text in blocks:
+        for section_id, rule in rules.items():
+            if rule in text and section_id not in anchors:
+                passages.append((section_id, location, rule))
+                anchors[section_id] = {"location": location, "sha256": sha256(rule.encode()).hexdigest()}
+                text = text.replace(rule, "", 1).strip()
+        if text:
+            section_id = f"document-passage-{len(passages) + 1}"
+            passages.append((section_id, location, text))
+            anchors[section_id] = {"location": location, "sha256": sha256(text.encode()).hexdigest()}
+    markdown = "\n\n".join(f"## {location} [{section_id}]\n\n{text}" for section_id, location, text in passages)
+    if len(markdown) > 30_000 or len(passages) > 40:
+        raise fail(422, "DOCUMENT_TOO_LONG", "Split the document into shorter policy drafts.")
+    imported = PolicyDocumentImport(id=str(uuid4()), actor_id=actor.id, property_code=property_code,
+                                    filename=filename, sha256=sha256(data).hexdigest(), anchors=anchors)
+    db.add(imported)
+    db.commit()
+    return {"id": imported.id, "filename": filename, "markdown": markdown, "locations": len(passages)}
+
+
+@router.get("/policy-versions/{version_id}/changes")
+def compare_sections(version_id: int, actor: Actor, db: Db, current_time: Clock):
+    admin_only(actor)
+    draft = managed_version(db, actor, version_id)
+    policy = db.get(Policy, draft.policy_id)
+    current = db.scalar(select(PolicyVersion).where(
+        PolicyVersion.policy_id == policy.id, PolicyVersion.status == "published",
+        PolicyVersion.effective_from <= current_time,
+        or_(PolicyVersion.effective_until.is_(None), PolicyVersion.effective_until > current_time),
+    ))
+    try:
+        updated = {item.section_id: item for item in sections(draft.markdown, policy.rate_plan, draft.refund_notice_hours)}
+        previous = {item.section_id: item for item in sections(current.markdown, policy.rate_plan, current.refund_notice_hours)} if current else {}
+    except PolicyError as error:
+        raise fail(409, "POLICY_VALIDATION_FAILED", str(error)) from None
+    return {
+        "current": current.label if current else None,
+        "added": sorted(updated.keys() - previous.keys()),
+        "removed": sorted(previous.keys() - updated.keys()),
+        "edited": sorted(key for key in previous.keys() & updated.keys() if previous[key] != updated[key]),
+    }
 
 
 @router.post("/policy-versions/{version_id}/simulate", response_model=PolicySimulation)

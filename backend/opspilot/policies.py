@@ -139,7 +139,9 @@ def publish(
 
 
 def visible_versions(db: Session, user: User):
-    membership = select(Membership.property_code).where(Membership.user_id == user.id)
+    membership = select(Membership.property_code).where(
+        Membership.user_id == user.id, Membership.organisation_code == user.organisation_code,
+    )
     visibility = ("property", "supervisor") if user.role == "supervisor" else ("property",)
     if not user.active or user.role not in {"staff", "supervisor"}:
         visibility = ()

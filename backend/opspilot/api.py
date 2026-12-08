@@ -27,6 +27,7 @@ from .refunds import EXPLANATIONS, Decision
 from .reservation_contract import Reference
 from .resolutions import ResolutionOptions
 from .providers import PROMPT_VERSION
+from .oidc import demo_password_enabled, router as oidc_router
 from .telemetry import configure, correlated, log_event, span
 
 configure("opspilot-api")
@@ -36,6 +37,7 @@ app.include_router(approval_router)
 app.include_router(case_router)
 app.include_router(dashboard_router)
 app.include_router(pms_router)
+app.include_router(oidc_router)
 ALEMBIC_CONFIG = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
 EXPECTED_REVISION = ScriptDirectory.from_config(ALEMBIC_CONFIG).get_current_head()
 Username = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -112,13 +114,16 @@ def ready(db: Db):
 
 @app.post("/api/v1/sessions")
 def login(payload: SignIn, db: Db, current_time: Clock):
+    if not demo_password_enabled():
+        raise fail(403, "PASSWORD_SIGN_IN_DISABLED", "Use your corporate account to sign in.")
     token, user = sign_in(db, payload.username, payload.password, current_time)
     return {"token": token, "username": user.username, "role": user.role}
 
 
 @app.get("/api/v1/me")
 def me(actor: Actor, db: Db):
-    return {"username": actor.username, "role": actor.role, "properties": assigned_properties(db, actor)}
+    return {"username": actor.username, "role": actor.role, "properties": assigned_properties(db, actor),
+            "organisation": actor.organisation_code}
 
 
 @app.delete("/api/v1/sessions/current", status_code=204)

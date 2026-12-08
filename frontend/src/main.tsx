@@ -10,7 +10,7 @@ import type { ResolutionOptions } from './ResolutionProposal'
 import { PolicyAdmin } from './PolicyAdmin'
 import './styles.css'
 
-type User = { username: string; role: string; properties: string[] }
+type User = { username: string; role: string; properties: string[]; organisation: string }
 type Citation = {
   version_id: number; version: string; section_id: string; chunk_id: number; title: string; heading: string
 }
@@ -35,6 +35,7 @@ const roles: Record<string, string> = {
 
 function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem('opspilot-session') ?? '')
+  const [signInOptions, setSignInOptions] = useState<{ corporate: boolean; demo_password: boolean }>()
   const [user, setUser] = useState<User>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -57,6 +58,18 @@ function App() {
     })
     return () => { active = false }
   }, [token])
+
+  useEffect(() => {
+    api<{ corporate: boolean; demo_password: boolean }>('/sso/config', '')
+      .then(setSignInOptions).catch(reason => setError(message(reason)))
+    const url = new URL(window.location.href)
+    if (url.searchParams.get('sso') !== '1') return
+    url.searchParams.delete('sso')
+    window.history.replaceState(null, '', url.href)
+    setBusy(true)
+    api<{ token: string }>('/sso/exchange', '', { method: 'POST' })
+      .then(rememberSession).catch(reason => setError(message(reason))).finally(() => setBusy(false))
+  }, [])
 
   function signOut() {
     sessionToken.current = ''
@@ -88,14 +101,18 @@ function App() {
       const session = await api<{ token: string }>('/sessions', '', {
         method: 'POST', body: JSON.stringify(form),
       })
-      sessionStorage.setItem('opspilot-session', session.token)
-      sessionToken.current = session.token
-      setToken(session.token)
+      rememberSession(session)
     } catch (reason) {
       setError(message(reason))
     } finally {
       setBusy(false)
     }
+  }
+
+  function rememberSession(session: { token: string }) {
+    sessionStorage.setItem('opspilot-session', session.token)
+    sessionToken.current = session.token
+    setToken(session.token)
   }
 
   async function enquire(event: FormEvent<HTMLFormElement>) {
@@ -181,17 +198,18 @@ function App() {
         </div>
         <section className="signin-panel">
           <h1>Sign in</h1>
-          <p>Use a synthetic demo account to open the reservation workspace.</p>
-          <form onSubmit={signIn}>
+          {signInOptions?.corporate && <p><a href="/api/v1/sso/start">Sign in with your corporate account</a></p>}
+          {signInOptions?.demo_password && <p>Use a synthetic demo account to open the reservation workspace.</p>}
+          {signInOptions?.demo_password && <form onSubmit={signIn}>
             <label>Username<input name="username" autoComplete="username" required maxLength={80} /></label>
             <label>Password<input name="password" type="password" autoComplete="current-password" required maxLength={128} /></label>
             <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-          </form>
+          </form>}
           {error && <p role="alert" className="error">{error}</p>}
         </section>
       </div>}
       {!user && token && <p className="card" role="status">Opening workspace…</p>}
-      {user?.role === 'policy_admin' && <PolicyAdmin token={token} />}
+      {user?.role === 'policy_admin' && <PolicyAdmin token={token} properties={user.properties} />}
       {operational && <nav aria-label="Reservation workspace" className="workspace-nav">
         {supervisor && <button aria-pressed={showQueue} onClick={() => setWorkspaceTab('home')}>Approval queue</button>}
         <button aria-pressed={showEnquiry} onClick={() => setWorkspaceTab('enquiry')}>Reservation enquiries</button>

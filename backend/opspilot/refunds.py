@@ -33,7 +33,8 @@ def authorised_reservation(db: Session, user: User, reference: str) -> Reservati
     return db.scalar(
         select(Reservation)
         .join(Membership, Membership.property_code == Reservation.property_code)
-        .where(Reservation.reference == reference.upper(), Membership.user_id == user.id)
+        .where(Reservation.reference == reference.upper(), Membership.user_id == user.id,
+               Membership.organisation_code == user.organisation_code)
     )
 
 

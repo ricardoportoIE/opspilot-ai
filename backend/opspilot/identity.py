@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .database import as_utc, get_db, now
-from .models import LoginSession, Membership, User
+from .models import LoginSession, Membership, Property, User
 
 Db = Annotated[Session, Depends(get_db)]
 Clock = Annotated[datetime, Depends(now)]
@@ -44,12 +44,16 @@ def sign_in(db: Session, username: str, password: str, current_time: datetime) -
     candidate = password_hash(password, salt)
     if not user or not user.active or not hmac.compare_digest(candidate, user.password_hash):
         raise fail(401, "INVALID_CREDENTIALS", "Check your username and password.")
+    return issue_session(db, user, current_time), user
+
+
+def issue_session(db: Session, user: User, current_time: datetime) -> str:
     token = secrets.token_urlsafe(32)
     db.add(LoginSession(
         token_digest=token_digest(token), user_id=user.id, expires_at=current_time + timedelta(hours=8)
     ))
     db.commit()
-    return token, user
+    return token
 
 
 def current_user(
@@ -66,10 +70,16 @@ Actor = Annotated[User, Depends(current_user)]
 
 
 def assigned_properties(db: Session, user: User) -> list[str]:
-    return list(db.scalars(select(Membership.property_code).where(Membership.user_id == user.id).order_by(
-        Membership.property_code
-    )))
+    properties = select(Property.code).where(Property.organisation_code == user.organisation_code)
+    if user.role != "policy_admin":
+        properties = properties.join(Membership, Membership.property_code == Property.code).where(
+            Membership.user_id == user.id, Membership.organisation_code == user.organisation_code,
+        )
+    return list(db.scalars(properties.order_by(Property.code)))
 
 
 def property_access(db: Session, user: User, property_code: str, roles=("staff", "supervisor")) -> bool:
-    return user.active and user.role in roles and db.get(Membership, (user.id, property_code)) is not None
+    if not user.active or user.role not in roles:
+        return False
+    membership = db.get(Membership, (user.id, property_code))
+    return membership is not None and membership.organisation_code == user.organisation_code

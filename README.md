@@ -1,14 +1,20 @@
 # OpsPilot AI
 
-OpsPilot AI is a portfolio project for a fictional UK hotel group. Front-desk staff check refund eligibility against the policy in force at booking, see the evidence behind the decision and refer uncertain cases for manual review. Supervisors review exception requests, and an approved request can create a single synthetic ticket with an audit history.
-
-The project combines retrieval-augmented generation (RAG) with Model Context Protocol (MCP) tools for reservation lookups and approved ticket creation. The workspace uses React and TypeScript. FastAPI, PostgreSQL and pgvector handle the workflow and policy retrieval.
+OpsPilot AI is an AI-assisted workspace for reservation refunds and policy exceptions at a fictional UK hotel group. It shows staff which booking facts and policy passages support an assessment and routes uncertain cases to a supervisor.
 
 [Watch the product demo](docs/opspilot-demo.webm) · [Follow the walkthrough](docs/runbook.md#walk-through-an-exception) · [Read the evaluation](docs/evaluation.md)
 
-The video shows how staff check refund eligibility, refer a case for manual review and submit a simulated resolution for approval. It also covers the operations dashboard, simulated PMS synchronisation and policy preview.
-
 ![OpsPilot AI operations dashboard for the York property, showing one open manual case and one recorded decision](docs/workspace.png)
+
+## Features
+
+- **Refund eligibility.** Checks a reservation against the policy version in force at booking, cites supporting passages and refers cases with insufficient evidence for manual review.
+- **Case centre and exception approvals.** Staff can refer cases, follow their status and propose a simulated full or partial refund, travel credit or reschedule. Supervisors can take ownership, request information or decide on a submitted revision. An approved exception produces a single synthetic ticket, even if execution is retried.
+- **Guest reply copilot.** Shows the reservation facts and outstanding checks alongside an editable British English template. The model selects a tone, and a different supervisor approves the saved reply before it can be copied.
+- **Versioned policy management.** Administrators can draft policies in Markdown or import selectable PDF text and Word paragraphs, compare sections, simulate decisions and publish a new version. Citations show the original page or paragraph when the text still matches the source.
+- **Operations and AI oversight.** Supervisors can view case backlogs, overdue work and decision times by property, inspect assessment evidence and model usage, and track estimated costs when the provider reports token usage and prices are configured. Daily limits route excess enquiries to manual review.
+- **Reservation synchronisation.** The read-only OPERA Cloud connector retrieves reservation status and arrival dates through OHIP. The local demo uses a simulator. [PMS configuration](docs/runbook.md#synchronise-a-reservation-with-the-pms)
+- **Corporate access and audit.** OpenID Connect links provisioned users to organisations and roles. The API enforces property access, and audit history records assessment, approval and execution activity. Browser session and deployment controls are described in the runbook. [Security and deployment](docs/runbook.md#secure-the-workspace)
 
 ## Run locally
 
@@ -47,13 +53,7 @@ The evaluation covers synthetic enquiries with a simulated provider. See the rep
 
 ## Review the implementation
 
-- **Policy evidence.** The reservation keeps the booked version. Retrieval and citation requests enforce property access and policy visibility. [Policy retrieval and publication](backend/opspilot/policies.py)
-- **Supervisor approval.** Submission freezes the request revision. An authorised supervisor records the decision, and the executor rechecks access, expiry and the reservation before writing a ticket. [Approval API](backend/opspilot/approval_api.py) · [Ticket executor](backend/opspilot/execution.py)
-- **Retry and replay.** PostgreSQL enforces one ticket per approved request. The integration tests exercise concurrent execution and worker recovery with the same execution key. [Worker](backend/opspilot/worker.py) · [PostgreSQL integration tests](backend/tests/test_approvals.py)
-- **PMS synchronisation.** The read-only OPERA Cloud connector uses the Oracle Hospitality Integration Platform (OHIP) to retrieve reservation status and arrival dates. Tests use simulated OHIP responses to check property access, malformed responses and concurrent refreshes. A live sandbox requires hotel credentials. [Connector](backend/opspilot/pms.py) · [Configuration](docs/runbook.md#synchronise-a-reservation-with-the-pms)
-- **Enterprise workflows.** Corporate sign-in uses OpenID Connect and organisation-scoped access. Supervisors can inspect assessment provenance and report model usage. Policy administrators can import PDF and DOCX drafts with source citations, and the case copilot prepares guest replies for human approval. [Corporate sign-in](docs/runbook.md#configure-corporate-sign-in) · [Policy imports](docs/runbook.md#import-a-policy-document) · [Case replies](docs/runbook.md#prepare-a-guest-reply)
-
-The [architecture notes](docs/architecture.md) describe the service boundaries and explain the design decisions. The local API also exposes [interactive API documentation](http://127.0.0.1:8017/docs).
+The React and TypeScript workspace calls a FastAPI backend. Policy retrieval combines PostgreSQL full-text search and pgvector similarity search. Model Context Protocol (MCP) tools separate reservation reads from approved ticket writes. [Architecture notes](docs/architecture.md) · [Interactive API documentation for the local demo](http://127.0.0.1:8017/docs)
 
 ## Reproduce the checks
 
@@ -62,7 +62,7 @@ Run the PostgreSQL suite and evaluation from the repository root after migration
 ```bash
 docker compose exec -T api alembic check
 docker compose exec -T -e TEST_DATABASE_URL=postgresql+psycopg://opspilot:opspilot-local@db/opspilot_demo api pytest
-docker compose exec -T api python -m opspilot.evals run --provider=fake --assert-safety
+docker compose exec -T api python -m opspilot.evals run --provider=fake --suite=v2 --compare-prompt=refund-evidence-v2 --assert-safety --assert-quality
 ```
 
 For browser tests, use Node.js 24 and start with a fresh synthetic dataset. The tests create workflow records and refresh the simulated PMS. Run the following commands while Compose is running. [Reset instructions](docs/runbook.md#stop-reset-or-roll-back)
@@ -75,4 +75,4 @@ npx playwright install chromium
 npm test
 ```
 
-The [GitHub Actions workflow](.github/workflows/ci.yml) runs the schema check, PostgreSQL suite, production build, Chromium tests and labelled evaluation. It uploads the per-enquiry evaluation results as a build artefact.
+GitHub Actions runs the schema check, PostgreSQL and Chromium tests, production build, dependency audits and a 44-case labelled evaluation. It uploads the per-enquiry evaluation results as a build artefact. [CI workflow](.github/workflows/ci.yml)

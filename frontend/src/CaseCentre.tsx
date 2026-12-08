@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { CaseReply } from './CaseReply'
 import { api, message } from './api'
 
 type Action = 'claim' | 'request_information' | 'provide_information' | 'resolve'
@@ -149,6 +150,7 @@ export function CaseCentre({ token, active, enquiryId, openCentre }: {
           {entry.note && <p className="passage">{entry.note}</p>}
         </li>)}
       </ol>
+      <CaseReply key={`${item.id}:${item.revision}`} token={token} caseId={item.id} caseRevision={item.revision} />
     </section>}
   </>
 }

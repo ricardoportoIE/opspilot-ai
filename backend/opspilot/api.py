@@ -15,6 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from .approval_api import router as approval_router
 from .ai_operations import reserve_enquiry
 from .case_api import router as case_router
+from .case_copilot import router as case_copilot_router
 from .dashboard_api import router as dashboard_router
 from .decision_details import DecisionDetails, describe
 from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, property_access, sign_in, token_digest
@@ -35,6 +36,7 @@ app = FastAPI(title="OpsPilot AI", version="0.1.0")
 app.include_router(policy_router)
 app.include_router(approval_router)
 app.include_router(case_router)
+app.include_router(case_copilot_router)
 app.include_router(dashboard_router)
 app.include_router(pms_router)
 app.include_router(oidc_router)

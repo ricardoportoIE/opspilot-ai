@@ -121,3 +121,7 @@ Provisioning binds the issuer and exact subject to a local account. Choose uniqu
 ## Import a policy document
 
 Select the property, rate plan and notice window before choosing a PDF or DOCX file of up to 2 MiB. Use **Extract document text** to preview the extracted passages. The importer supports selectable PDF text and Word paragraphs. Review the Markdown and save a draft. **Compare sections** shows changes against the currently effective policy. Run **Simulate** before publication. A published citation shows the source page or paragraph when the passage still matches the extracted text.
+
+## Prepare a guest reply
+
+Open a manual case and select **Generate guest reply**. The copilot shows the case summary, the verified reservation status and check-in, any facts to confirm, and an editable British English template. The configured model receives the case status and review category to select a tone. The local template supplies the message wording, including when the model is unavailable. Save a revision after editing. A different supervisor can approve that revision for copying. A change to the case or reservation requires a fresh draft and approval.

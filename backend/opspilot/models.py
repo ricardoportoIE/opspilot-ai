@@ -352,6 +352,30 @@ class SupportCase(Base):
     resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class CaseReplyDraft(Base):
+    __tablename__ = "case_reply_drafts"
+
+    case_id: Mapped[str] = mapped_column(ForeignKey("support_cases.id"), primary_key=True)
+    case_revision: Mapped[int]
+    reservation_revision: Mapped[int]
+    revision: Mapped[int]
+    creator_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    summary: Mapped[str] = mapped_column(String(400))
+    pending_facts: Mapped[list[str]] = mapped_column(JSON)
+    source: Mapped[str] = mapped_column(String(16))
+
+
+class CaseReplyRevision(Base):
+    __tablename__ = "case_reply_revisions"
+
+    case_id: Mapped[str] = mapped_column(ForeignKey("case_reply_drafts.case_id"), primary_key=True)
+    revision: Mapped[int] = mapped_column(primary_key=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    body: Mapped[str] = mapped_column(Text)
+
+
 class SupportCaseEvent(Base):
     __tablename__ = "support_case_events"
     __table_args__ = (Index("ix_support_case_history", "case_id", "id"),)

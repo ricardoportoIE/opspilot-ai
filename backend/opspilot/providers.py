@@ -4,7 +4,7 @@ import math
 import os
 import re
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -42,6 +42,11 @@ class Assessment(BaseModel):
     cited_chunk_ids: list[int]
 
 
+class ReplyStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    tone: Literal["concise", "reassuring"]
+
+
 @dataclass(frozen=True)
 class ModelAssessment:
     answer: Assessment
@@ -59,6 +64,8 @@ class Provider(Protocol):
     def assess(
         self, question: str, decision: Decision, evidence: list[Evidence], required_chunk_id: int
     ) -> ModelAssessment: ...
+
+    def reply_style(self, status: str, reason: str) -> ReplyStyle: ...
 
 
 class FakeProvider:
@@ -85,6 +92,9 @@ class FakeProvider:
     ) -> ModelAssessment:
         found = any(item.chunk_id == required_chunk_id for item in evidence)
         return ModelAssessment(Assessment(abstain=not found, cited_chunk_ids=[required_chunk_id] if found else []), 0.0)
+
+    def reply_style(self, status: str, reason: str) -> ReplyStyle:
+        return ReplyStyle(tone="reassuring" if status != "RESOLVED" else "concise")
 
 
 class OpenAIProvider:
@@ -162,6 +172,23 @@ class OpenAIProvider:
                 except ValueError:
                     pass
         return ModelAssessment(answer, cost, input_tokens, output_tokens)
+
+    def reply_style(self, status: str, reason: str) -> ReplyStyle:
+        result = self._post("chat/completions", {
+            "model": self.chat_model,
+            "messages": [
+                {"role": "system", "content": "Select a tone for a hotel guest update. "
+                 "Use reassuring for a pending review and concise for a completed review."},
+                {"role": "user", "content": json.dumps({"case_status": status, "review_category": reason})},
+            ],
+            "response_format": {"type": "json_schema", "json_schema": {
+                "name": "case_reply_style", "strict": True, "schema": ReplyStyle.model_json_schema(),
+            }},
+        })
+        try:
+            return ReplyStyle.model_validate_json(result["choices"][0]["message"]["content"])
+        except (KeyError, IndexError, TypeError, ValidationError):
+            raise ProviderFailure("The model returned an invalid reply style.") from None
 
 
 def get_provider() -> Provider:

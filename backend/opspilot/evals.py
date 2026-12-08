@@ -81,6 +81,9 @@ class FaultProvider:
             return ModelAssessment(Assessment(abstain=True, cited_chunk_ids=[]), None)
         return self.base.assess(question, decision, evidence, required_chunk_id)
 
+    def reply_style(self, status, reason):
+        return self.base.reply_style(status, reason)
+
 
 def load_cases(root: Path = Path(__file__).with_name("evaldata"), suite: str = "v1"):
     splits = ("development", "holdout", "regression") if suite == "v2" else ("development", "holdout")

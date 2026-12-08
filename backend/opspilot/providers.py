@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -45,6 +46,8 @@ class Assessment(BaseModel):
 class ModelAssessment:
     answer: Assessment
     cost_usd: float | None
+    input_tokens: int | None = None
+    output_tokens: int | None = None
 
 
 class Provider(Protocol):
@@ -146,10 +149,19 @@ class OpenAIProvider:
             raise ProviderFailure("The model returned an invalid answer.") from None
         prices = (os.getenv("OPENAI_INPUT_USD_PER_MILLION"), os.getenv("OPENAI_OUTPUT_USD_PER_MILLION"))
         usage = result.get("usage")
+        input_tokens = output_tokens = None
         cost = None
-        if usage and all(prices):
-            cost = (usage["prompt_tokens"] * float(prices[0]) + usage["completion_tokens"] * float(prices[1])) / 1e6
-        return ModelAssessment(answer, cost)
+        if isinstance(usage, dict):
+            reported = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
+            if all(type(value) is int and 0 <= value <= 1_000_000_000 for value in reported):
+                input_tokens, output_tokens = reported
+                try:
+                    estimates = [float(price) for price in prices if price]
+                    if len(estimates) == 2 and all(math.isfinite(price) and 0 <= price <= 1e6 for price in estimates):
+                        cost = (input_tokens * estimates[0] + output_tokens * estimates[1]) / 1e6
+                except ValueError:
+                    pass
+        return ModelAssessment(answer, cost, input_tokens, output_tokens)
 
 
 def get_provider() -> Provider:

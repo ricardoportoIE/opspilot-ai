@@ -103,3 +103,7 @@ npm run record-demo
 ```
 
 For a separate Compose project, set `OPSPILOT_BASE_URL` to its web address and `OPSPILOT_DEMO_COMPOSE_PROJECT` to its project name so the ticket replay runs against the same demo.
+
+## Monitor AI assessments
+
+The Operations dashboard shows assessment duration, model attempts, manual fallbacks and reported chat token usage within each assigned property. Estimated chat cost uses the configured input and output prices when the provider reports usage. Set `OPSPILOT_DAILY_AI_ENQUIRY_LIMIT` to cap assessment attempts per property and UTC day. The default of 0 allows all attempts. If capacity is exhausted or an assessment provider is unavailable, the enquiry remains available for manual review.

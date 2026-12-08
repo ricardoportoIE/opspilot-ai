@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, text
@@ -152,6 +152,19 @@ class AssessmentAudit(Base):
     model_attempted: Mapped[bool]
     retrieved_ids: Mapped[list[int]] = mapped_column(JSON)
     correlation_id: Mapped[str] = mapped_column(String(36))
+    duration_ms: Mapped[int | None]
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    estimated_cost_usd: Mapped[float | None]
+
+
+class AIEnquiryBudget(Base):
+    __tablename__ = "ai_enquiry_budgets"
+    __table_args__ = (CheckConstraint("enquiries > 0", name="ai_enquiry_budget_positive"),)
+
+    property_code: Mapped[str] = mapped_column(ForeignKey("properties.code"), primary_key=True)
+    utc_day: Mapped[date] = mapped_column(primary_key=True)
+    enquiries: Mapped[int]
 
 
 class AuditEvent(Base):

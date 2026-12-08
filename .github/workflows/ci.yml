@@ -28,7 +28,15 @@ jobs:
       - run: npx playwright install --with-deps chromium && npm test
         working-directory: frontend
       - name: Labelled enquiry evaluation
-        run: docker compose exec -T api python -m opspilot.evals run --provider=fake --format=json --assert-safety > evaluation.json
+        run: |
+          docker compose exec -T api python -m opspilot.evals run --provider=fake --suite=v2 --compare-prompt=refund-evidence-v2 --format=json --assert-safety --assert-quality > evaluation.json
+        id: evaluation
+      - name: Publish evaluation summary
+        if: always() && steps.evaluation.outcome != 'skipped'
+        run: |
+          if [ -s evaluation.json ]; then
+            docker compose exec -T api python -m opspilot.evals summary < evaluation.json >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: actions/upload-artifact@v5
         if: always()
         with:

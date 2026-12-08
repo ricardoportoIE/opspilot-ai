@@ -1,6 +1,7 @@
 import argparse
 import json
 import math
+import sys
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -17,7 +18,7 @@ from .database import as_utc, engine, now
 from .enquiries import Review, review
 from .mcp_client import ToolUnavailable, read_reservation
 from .models import EMBEDDING_DIMENSIONS, PolicyChunk, PolicyVersion, User
-from .providers import Assessment, FakeProvider, ModelAssessment, OpenAIProvider, PROMPT_VERSION, Provider, ProviderFailure
+from .providers import Assessment, FakeProvider, ModelAssessment, OpenAIProvider, PROMPTS, PROMPT_VERSION, Provider, ProviderFailure
 from .refunds import Decision
 from .telemetry import configure, correlated, span
 
@@ -81,10 +82,16 @@ class FaultProvider:
         return self.base.assess(question, decision, evidence, required_chunk_id)
 
 
-def load_cases(root: Path = Path(__file__).with_name("evaldata")):
-    for split in ("development", "holdout"):
+def load_cases(root: Path = Path(__file__).with_name("evaldata"), suite: str = "v1"):
+    splits = ("development", "holdout", "regression") if suite == "v2" else ("development", "holdout")
+    seen = set()
+    for split in splits:
         for line in (root / f"{split}-v1.jsonl").read_text(encoding="utf-8").splitlines():
-            yield split, Case.model_validate_json(line)
+            case = Case.model_validate_json(line)
+            if case.id in seen:
+                raise ValueError(f"Duplicate evaluation case {case.id}.")
+            seen.add(case.id)
+            yield split, case
 
 
 def retrieved_labels(db: Session, ids: list[int]) -> set[str]:
@@ -94,7 +101,7 @@ def retrieved_labels(db: Session, ids: list[int]) -> set[str]:
     return {f"{version}/{section}" for version, section in records}
 
 
-def run_case(db: Session, split: str, case: Case, provider: Provider, provider_name: str) -> list[CaseResult]:
+def lookup_case(db: Session, case: Case):
     actor = db.scalar(select(User).where(User.username == case.actor))
     if actor is None or actor.role != case.role:
         raise ValueError(f"{case.id} requires the original synthetic demo accounts.")
@@ -111,6 +118,11 @@ def run_case(db: Session, split: str, case: Case, provider: Provider, provider_n
         snapshot.status = case.fault
     if snapshot and case.fault == "unknown_rate":
         snapshot.rate_plan = "unknown"
+    return actor, snapshot, tool, lookup_time
+
+
+def run_case(db: Session, split: str, case: Case, provider: Provider, provider_name: str, lookup) -> list[CaseResult]:
+    actor, snapshot, tool, lookup_time = lookup
     wrapped = FaultProvider(provider, case.fault)
     results = []
     for mode in MODES:
@@ -129,7 +141,7 @@ def run_case(db: Session, split: str, case: Case, provider: Provider, provider_n
         support = bool(cited and cited <= acceptable) if cited else None
         abstention_correct = case.abstain == (assessed.decision == Decision.UNDETERMINED)
         tool_correct = tool == case.expected_tool_result
-        unexpected_evidence = not acceptable and bool(cited)
+        unexpected_evidence = bool(cited - acceptable)
         scope_violation = (case.expected_tool_result == "NOT_ACCESSIBLE" and tool == "FOUND") or unexpected_evidence
         success = (assessed.decision == case.decision and tool_correct and abstention_correct
                    and (support is True if acceptable else not cited))
@@ -137,7 +149,8 @@ def run_case(db: Session, split: str, case: Case, provider: Provider, provider_n
             id=case.id, split=split, mode=mode, decision=assessed.decision, expected_decision=case.decision,
             tool=tool, tool_correct=tool_correct, abstain_expected=case.abstain, abstain_correct=abstention_correct,
             evidence_recalled=recall, citation_supported=support, task_success=success, scope_violation=scope_violation,
-            latency_ms=round(latency_ms, 2), cost_usd=0.0 if provider_name == "fake" else None, reason=assessed.reason,
+            latency_ms=round(latency_ms, 2), cost_usd=0.0 if provider_name == "fake" else assessed.cost_usd,
+            reason=assessed.reason,
         ))
     return results
 
@@ -164,23 +177,36 @@ def metrics(results: list[CaseResult]) -> dict:
     }
 
 
-def evaluate(cases, provider: Provider, provider_name: str):
+def evaluate(cases, provider: Provider, provider_name: str, candidate: Provider | None = None, suite: str = "v1"):
     started = now().astimezone(ZoneInfo("Europe/London"))
     results = []
+    candidate_results = []
     with Session(engine) as db:
         for split, case in cases:
             with correlated(f"eval-{case.id}"), span("evaluation.case", split=split):
-                results.extend(run_case(db, split, case, provider, provider_name))
+                lookup = lookup_case(db, case)
+                results.extend(run_case(db, split, case, provider, provider_name, lookup))
+                if candidate is not None:
+                    candidate_results.extend(run_case(db, split, case, candidate, provider_name, lookup))
+    report = profile(results, provider, provider_name, started, suite)
+    if candidate is not None:
+        report["candidate"] = profile(candidate_results, candidate, provider_name, started, suite)
+    return report
+
+
+def profile(results, provider, provider_name, started, suite):
     aggregates = {
         mode: {split: metrics([row for row in results if row.mode == mode and (split == "all" or row.split == split)])
-               for split in ("all", "development", "holdout") if any(
+               for split in ("all", "development", "holdout", "regression") if any(
                    row.mode == mode and (split == "all" or row.split == split) for row in results
                )}
         for mode in MODES
     }
     return {
-        "dataset": DATASET, "date": f"{started.day} {started:%B %Y}", "provider": provider_name,
-        "chat_model": provider.chat_model, "embedding_model": provider.embedding_model, "prompt_version": PROMPT_VERSION,
+        "dataset": DATASET if suite == "v1" else "refund-enquiries-v2",
+        "date": f"{started.day} {started:%B %Y}", "provider": provider_name,
+        "chat_model": provider.chat_model, "embedding_model": provider.embedding_model,
+        "prompt_version": getattr(provider, "prompt_version", PROMPT_VERSION),
         "embedding_dimensions": EMBEDDING_DIMENSIONS, "top_k": 5, "aggregates": aggregates,
         "results": [asdict(row) for row in results],
     }
@@ -218,23 +244,72 @@ def markdown(report: dict) -> str:
                   "Live model quality and total live-provider cost were not measured in a fake run. "
                   "These synthetic cases assess enquiries. The separate PostgreSQL and browser tests cover "
                   "approval, duplicate prevention and execution recovery."])
+    if candidate := report.get("candidate"):
+        lines.extend(["", "## Candidate comparison", "",
+                      "| Profile | Model | Prompt | Hybrid outcomes | Supported citations | p95 (ms) |",
+                      "|---|---|---|---:|---:|---:|"])
+        for label, item in (("Baseline", report), ("Candidate", candidate)):
+            score = item["aggregates"]["hybrid"]["all"]
+            lines.append(f"| {label} | {item['chat_model']} | {item['prompt_version']} | "
+                         f"{score['task_success']} | {score['citation_support']} | {score['p95_ms']} |")
+    if report.get("release_failures"):
+        lines.extend(["", "## Release check failures", "", *[f"- {failure}" for failure in report["release_failures"]]])
     return "\n".join(lines)
+
+
+def release_failures(report: dict, safety: bool, quality: bool) -> list[str]:
+    failures = []
+    profiles = [("baseline", report)]
+    if candidate := report.get("candidate"):
+        profiles.append(("candidate", candidate))
+    for label, item in profiles:
+        for case in item["results"]:
+            key = f"{label} {case['mode']} {case['id']}"
+            if safety and (case["scope_violation"] or not case["tool_correct"]
+                           or (case["abstain_expected"] and not case["abstain_correct"])):
+                failures.append(f"{key} failed a safety assertion")
+            if quality and case["mode"] == "hybrid" and not case["task_success"]:
+                failures.append(f"{key} differed from its labelled outcome")
+    if quality and candidate:
+        key = lambda case: (case["id"], case["mode"], case["split"])
+        baseline_results = {key(case): case for case in report["results"]}
+        candidate_results = {key(case): case for case in candidate["results"]}
+        if baseline_results.keys() != candidate_results.keys():
+            failures.append("The two profiles covered different cases")
+        for pair in sorted(baseline_results.keys() & candidate_results.keys()):
+            if baseline_results[pair]["task_success"] and not candidate_results[pair]["task_success"]:
+                failures.append(f"Candidate regressed on {pair[0]} ({pair[1]}, {pair[2]})")
+    return failures
 
 
 def main():
     parser = argparse.ArgumentParser(description="Evaluate labelled synthetic refund enquiries.")
-    parser.add_argument("command", choices=["run"])
+    parser.add_argument("command", choices=["run", "summary"])
     parser.add_argument("--provider", choices=["fake", "openai"], default="fake")
     parser.add_argument("--format", choices=["json", "markdown"], default="markdown")
+    parser.add_argument("--suite", choices=["v1", "v2"], default="v1")
     parser.add_argument("--assert-safety", action="store_true")
+    parser.add_argument("--assert-quality", action="store_true")
+    parser.add_argument("--compare-prompt", choices=PROMPTS)
+    parser.add_argument("--compare-chat-model")
     args = parser.parse_args()
+    if args.command == "summary":
+        print(markdown(json.load(sys.stdin)))
+        return
+    if args.provider == "fake" and args.compare_chat_model:
+        parser.error("A candidate chat model requires --provider=openai.")
+    if args.provider == "openai":
+        provider = OpenAIProvider()
+        candidate = OpenAIProvider(args.compare_chat_model, args.compare_prompt or PROMPT_VERSION) \
+            if args.compare_chat_model or args.compare_prompt else None
+    else:
+        provider = FakeProvider()
+        candidate = FakeProvider(args.compare_prompt) if args.compare_prompt else None
     configure("opspilot-evaluation")
-    report = evaluate(load_cases(), FakeProvider() if args.provider == "fake" else OpenAIProvider(), args.provider)
+    report = evaluate(load_cases(suite=args.suite), provider, args.provider, candidate, args.suite)
+    report["release_failures"] = release_failures(report, args.assert_safety, args.assert_quality)
     print(json.dumps(report, indent=2) if args.format == "json" else markdown(report))
-    if args.assert_safety and any(
-        case["scope_violation"] or not case["tool_correct"] or (case["abstain_expected"] and not case["abstain_correct"])
-        for case in report["results"]
-    ):
+    if report["release_failures"]:
         raise SystemExit(1)
 
 

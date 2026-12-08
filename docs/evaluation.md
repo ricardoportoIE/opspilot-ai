@@ -51,3 +51,13 @@ docker compose exec -T api python -m opspilot.evals run --provider=fake --assert
 ```
 
 The simulated provider reports zero vendor cost and exercises the same retrieval and MCP read paths. These results cover synthetic enquiries. Live model quality, live-provider cost and production latency remain unmeasured. Separate PostgreSQL and browser tests cover approval, duplicate prevention and execution recovery. [Verification commands](../README.md#reproduce-the-checks)
+
+## Compare a release candidate
+
+CI runs the expanded v2 suite, which adds refund notice boundaries, property isolation and citation validation to the original development and holdout cases. A release must have zero scope violations, correct expected lookup and abstention behaviour, and a correct hybrid outcome for every case. A candidate also needs matching case coverage and must retain prior successes in each retrieval mode. Latency and estimated vendor cost are reported as measurements.
+
+```bash
+docker compose exec -T api python -m opspilot.evals run --provider=fake --suite=v2 --compare-prompt=refund-evidence-v2 --assert-safety --assert-quality
+```
+
+Use `--provider=openai --compare-chat-model MODEL` with preconfigured credentials and an isolated synthetic database seeded with the matching embedding model to compare a live chat model. Both profiles share the same reservation lookup and case labels. GitHub Actions publishes the comparison and its JSON results with the run. [Evaluation workflow](../.github/workflows/ci.yml)

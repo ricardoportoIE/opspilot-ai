@@ -40,4 +40,6 @@ A property management system (PMS) refresh checks the supervisor's property memb
 
 ## Verified scope
 
+The assessment provider receives a validated decision clause and its identifier. The text-search query remains in PostgreSQL, and external embedding requests use canonical policy wording. The audit records model and prompt versions, policy and passage identifiers, and the request correlation ID. Supervisors can view assessments within their assigned properties. [Assessment pipeline](../backend/opspilot/enquiries.py)
+
 The demo runs locally with loopback-bound Compose services, synthetic credentials and a simulated model provider. The published evaluation measures synthetic enquiries. Production identity, live model quality, cloud deployment, traffic capacity and multi-tenancy remain outside the scope of validation. [Evaluation methodology](evaluation.md#method)

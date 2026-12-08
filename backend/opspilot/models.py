@@ -140,6 +140,20 @@ class Enquiry(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class AssessmentAudit(Base):
+    __tablename__ = "assessment_audits"
+
+    enquiry_id: Mapped[str] = mapped_column(ForeignKey("enquiries.id"), primary_key=True)
+    property_code: Mapped[str] = mapped_column(ForeignKey("properties.code"), index=True)
+    policy_version_id: Mapped[int | None] = mapped_column(ForeignKey("policy_versions.id"))
+    chat_model: Mapped[str] = mapped_column(String(100))
+    embedding_model: Mapped[str] = mapped_column(String(100))
+    prompt_version: Mapped[str] = mapped_column(String(80))
+    model_attempted: Mapped[bool]
+    retrieved_ids: Mapped[list[int]] = mapped_column(JSON)
+    correlation_id: Mapped[str] = mapped_column(String(36))
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
     __table_args__ = (Index("ix_audit_request", "request_id", "id"),)

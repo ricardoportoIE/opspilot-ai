@@ -85,6 +85,8 @@ class FakeProvider:
 
 
 class OpenAIProvider:
+    external = True
+
     def __init__(self, chat_model: str | None = None, prompt_version: str = PROMPT_VERSION):
         if prompt_version not in PROMPTS:
             raise ValueError("Unknown prompt version.")
@@ -130,7 +132,7 @@ class OpenAIProvider:
             "messages": [
                 {"role": "system", "content": PROMPTS[self.prompt_version]},
                 {"role": "user", "content": json.dumps({
-                    "question": question, "decision": decision,
+                    "decision": decision,
                     "evidence": [item.model_dump() for item in evidence],
                 })},
             ],

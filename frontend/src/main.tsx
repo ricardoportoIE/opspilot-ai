@@ -2,6 +2,7 @@ import { StrictMode, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, message } from './api'
 import { CaseCentre } from './CaseCentre'
+import { AssessmentAudit } from './AssessmentAudit'
 import { DecisionDetails, type DecisionFacts, type PmsDetails } from './DecisionDetails'
 import { ExceptionWorkflow } from './ExceptionWorkflow'
 import { OperationsDashboard } from './OperationsDashboard'
@@ -214,6 +215,7 @@ function App() {
         <h2>{labels[result.decision] ?? result.decision}</h2>
         <p>{result.explanation}</p>
         {result.details && <DecisionDetails facts={result.details} pms={result.pms} busy={busy} onRefresh={refreshFromPms} />}
+        {supervisor && result.enquiry_id && <AssessmentAudit key={result.enquiry_id} token={token} enquiryId={result.enquiry_id} />}
         {result.citations.length > 0 && <ul aria-label="Policy citations">
           {result.citations.map(item => {
             const path = `/policies/${item.version_id}/sections/${item.section_id}`

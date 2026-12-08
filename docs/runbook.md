@@ -117,3 +117,7 @@ docker compose exec -T api python -m opspilot.provision --organisation ACME --or
 ```
 
 Provisioning binds the issuer and exact subject to a local account. Choose unique organisation, property and reservation codes. Operational roles require property assignments, and policy administrators manage policies for their own organisation. Deactivate the local account to revoke its OpsPilot sessions. The project validates the sign-in flow using a simulated identity provider.
+
+## Import a policy document
+
+Select the property, rate plan and notice window before choosing a PDF or DOCX file of up to 2 MiB. Use **Extract document text** to preview the extracted passages. The importer supports selectable PDF text and Word paragraphs. Review the Markdown and save a draft. **Compare sections** shows changes against the currently effective policy. Run **Simulate** before publication. A published citation shows the source page or paragraph when the passage still matches the extracted text.

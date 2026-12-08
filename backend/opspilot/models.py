@@ -133,6 +133,17 @@ class Policy(Base):
     rate_plan: Mapped[str] = mapped_column(String(30))
 
 
+class PolicyDocumentImport(Base):
+    __tablename__ = "policy_document_imports"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    actor_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    property_code: Mapped[str] = mapped_column(ForeignKey("properties.code"))
+    filename: Mapped[str] = mapped_column(String(120))
+    sha256: Mapped[str] = mapped_column(String(64))
+    anchors: Mapped[dict] = mapped_column(JSON)
+
+
 class PolicyVersion(Base):
     __tablename__ = "policy_versions"
     __table_args__ = (
@@ -154,6 +165,9 @@ class PolicyVersion(Base):
     markdown: Mapped[str] = mapped_column(Text)
     embedding_model: Mapped[str | None] = mapped_column(String(100))
     refund_notice_hours: Mapped[int] = mapped_column(server_default=text("48"))
+    document_import_id: Mapped[str | None] = mapped_column(
+        ForeignKey("policy_document_imports.id", name="fk_policy_version_import"),
+    )
 
 
 class PolicyChunk(Base):
@@ -172,6 +186,8 @@ class PolicyChunk(Base):
     section_id: Mapped[str] = mapped_column(String(80))
     heading: Mapped[str] = mapped_column(String(150))
     passage: Mapped[str] = mapped_column(Text)
+    source_name: Mapped[str | None] = mapped_column(String(120))
+    source_location: Mapped[str | None] = mapped_column(String(40))
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS).with_variant(JSON, "sqlite"))
 
 

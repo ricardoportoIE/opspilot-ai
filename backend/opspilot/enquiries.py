@@ -21,11 +21,14 @@ class Citation(BaseModel):
     chunk_id: int
     title: str
     heading: str
+    source_name: str | None = None
+    source_location: str | None = None
 
 
 def citation(version: PolicyVersion, chunk: PolicyChunk) -> Citation:
     return Citation(document_id=version.policy_id, version_id=version.id, version=version.label,
-                    section_id=chunk.section_id, chunk_id=chunk.id, title=version.title, heading=chunk.heading)
+                    section_id=chunk.section_id, chunk_id=chunk.id, title=version.title, heading=chunk.heading,
+                    source_name=chunk.source_name, source_location=chunk.source_location)
 
 
 @dataclass(frozen=True)

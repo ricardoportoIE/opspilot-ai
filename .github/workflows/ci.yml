@@ -10,6 +10,8 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      OPSPILOT_DEMO: "true"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -25,6 +27,14 @@ jobs:
       - run: docker compose exec -T api python -m opspilot.demo seed
       - run: npm ci && npm run build
         working-directory: frontend
+      - name: Audit locked dependencies
+        run: |
+          docker compose exec -T api sh -ec '
+            export UV_CACHE_DIR=/tmp/opspilot-audit-cache
+            uv export --locked --format requirements-txt --no-emit-project --quiet -o /tmp/opspilot-audit.txt
+            uv tool run --isolated --from pip-audit==2.10.1 pip-audit --cache-dir /tmp/opspilot-pypi-audit --disable-pip --no-deps --require-hashes -r /tmp/opspilot-audit.txt
+          '
+          npm audit --prefix frontend --audit-level=moderate
       - run: npx playwright install --with-deps chromium && npm test
         working-directory: frontend
       - name: Labelled enquiry evaluation

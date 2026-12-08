@@ -1,16 +1,17 @@
 import { expect, test } from '@playwright/test'
 
 test('corporate sign-in is offered when configured and exchanges the callback once', async ({ page }) => {
-  const session = await page.request.post('/api/v1/sessions', {
-    data: { username: 'supervisor.york', password: 'opspilot-demo' },
-  })
-  expect(session.ok()).toBe(true)
   let exchanges = 0
   await page.route('**/api/v1/sso/config', route => route.fulfill({ json: { corporate: true, demo_password: false } }))
-  const credentials = await session.json()
-  await page.route('**/api/v1/sso/exchange', route => {
+  await page.route('**/api/v1/sso/exchange', async route => {
     exchanges++
-    return route.fulfill({ json: credentials })
+    const origin = new URL(route.request().url()).origin
+    const response = await page.request.post(`${origin}/api/v1/sessions?browser=true`, {
+      headers: { Origin: origin },
+      data: { username: 'supervisor.york', password: 'opspilot-demo' },
+    })
+    expect(response.ok()).toBe(true)
+    return route.fulfill({ json: await response.json() })
   })
   await page.goto('/')
   await expect(page.getByRole('link', { name: 'Sign in with your corporate account' }))

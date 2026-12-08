@@ -110,13 +110,21 @@ The Operations dashboard shows assessment duration, model attempts, manual fallb
 
 ## Configure corporate sign-in
 
-Register a confidential OpenID Connect client for the workspace with the exact callback path `/api/v1/sso/callback`. Use the issuer's authorisation, token and JWKS URLs and configure `client_secret_basic`, RS256 and the S256 proof key flow. Set the `OPSPILOT_OIDC_*` environment values from the example configuration. Set `OPSPILOT_DEMO=false` for a deployment that uses corporate accounts. [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html) · [Example settings](../.env.example)
+Register a confidential OpenID Connect client. Its redirect URI must match `OPSPILOT_PUBLIC_ORIGIN` followed by `/api/v1/sso/callback`. Use the issuer's authorisation, token and JWKS URLs and configure `client_secret_basic`, RS256 and the S256 proof key flow. Set the `OPSPILOT_OIDC_*` environment values from the example configuration. [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html) · [Example settings](../.env.example)
 
 ```bash
 docker compose exec -T api python -m opspilot.provision --organisation ACME --organisation-name 'Acme Hotels' --property ACME-YORK --property-name 'Acme York' --username supervisor.acme --subject SUBJECT_FROM_IDP --role supervisor
 ```
 
 Provisioning binds the issuer and exact subject to a local account. Choose unique organisation, property and reservation codes. Operational roles require property assignments, and policy administrators manage policies for their own organisation. Deactivate the local account to revoke its OpsPilot sessions. The project validates the sign-in flow using a simulated identity provider.
+
+## Secure the workspace
+
+For a corporate deployment, set `OPSPILOT_DEMO=false`, replace the sample database credentials and set `OPSPILOT_PUBLIC_ORIGIN` to the exact HTTPS origin users open, such as `https://workspace.example.test`. Serve the web container through a TLS-terminating ingress on that origin and keep the API, worker and database on private networks. The Compose demo binds the workspace and API to loopback. Demo mode defaults to `http://127.0.0.1` with `OPSPILOT_WEB_PORT`, and enables the synthetic password sign-in and interactive API documentation. [Example settings](../.env.example)
+
+The browser uses an `HttpOnly`, `SameSite=Strict` session cookie, with `Secure` and the `__Host-` prefix on HTTPS. Cookie-authenticated changes and browser sign-in require the configured origin. The web server applies a same-origin content security policy, and the API limits request bodies and concurrent policy document extraction. Password sign-in limits attempts per account and by the network peer the API can verify. Connections through the same reverse proxy can share that peer budget. Apply per-client rate limits at the ingress for a public deployment.
+
+CI checks locked application dependencies for published advisories and exercises browser sessions and database-backed authorisation. Validate the real identity provider, ingress, TLS and live service configuration when preparing a deployment.
 
 ## Import a policy document
 

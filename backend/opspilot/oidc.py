@@ -14,8 +14,10 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import delete
 
 from .database import as_utc
+from .http_security import browser_origin, demo_password_enabled, require_browser_origin, set_browser_session
 from .identity import Clock, Db, fail, issue_session, token_digest
 from .models import OIDCAttempt, OIDCExchange, OIDCIdentity, User
+from .sign_in_limits import admit
 
 router = APIRouter(prefix="/api/v1/sso", tags=["Corporate sign-in"])
 BROWSER_COOKIE = "opspilot_sso_browser"
@@ -39,10 +41,6 @@ class OIDCConfig:
         return urlsplit(self.redirect_uri).scheme == "https"
 
 
-def demo_password_enabled() -> bool:
-    return os.getenv("OPSPILOT_DEMO", "true").casefold() == "true"
-
-
 def get_oidc() -> OIDCConfig | None:
     keys = ("ISSUER", "AUTHORISATION_URL", "TOKEN_URL", "JWKS_URL", "CLIENT_ID", "REDIRECT_URI", "CLIENT_SECRET")
     values = [os.getenv(f"OPSPILOT_OIDC_{key}", "") for key in keys]
@@ -56,7 +54,8 @@ def get_oidc() -> OIDCConfig | None:
                     or not endpoint.hostname or endpoint.username or endpoint.password or endpoint.query
                     or endpoint.fragment or any(ord(char) <= 32 for char in value)):
                 return None
-        if urlsplit(values[5]).path != CALLBACK_PATH:
+        origin = browser_origin()
+        if origin is None or values[5] != origin + CALLBACK_PATH:
             return None
     except ValueError:
         return None
@@ -110,9 +109,10 @@ def sign_in_options(config: OIDCConfig | None = Depends(get_oidc)):
 
 
 @router.get("/start")
-def start(db: Db, current_time: Clock, config: OIDCConfig | None = Depends(get_oidc)):
+def start(request: Request, db: Db, current_time: Clock, config: OIDCConfig | None = Depends(get_oidc)):
     if config is None:
         raise fail(404, "CORPORATE_SIGN_IN_UNAVAILABLE", "Corporate sign-in is unavailable.")
+    admit(db, request, current_time, "corporate")
     state, browser, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(4))
     for model in (OIDCAttempt, OIDCExchange):
         db.execute(delete(model).where(model.expires_at <= current_time))
@@ -162,6 +162,7 @@ def callback(request: Request, db: Db, current_time: Clock, code: str = "", stat
 
 @router.post("/exchange")
 def exchange(request: Request, response: Response, db: Db, current_time: Clock):
+    require_browser_origin(request)
     code = request.cookies.get(EXCHANGE_COOKIE, "")
     record = db.get(OIDCExchange, token_digest(code), with_for_update=True) if len(code) == 43 else None
     user = db.get(User, record.user_id) if record and as_utc(record.expires_at) > current_time else None
@@ -170,4 +171,5 @@ def exchange(request: Request, response: Response, db: Db, current_time: Clock):
     db.delete(record)
     token = issue_session(db, user, current_time)
     response.delete_cookie(EXCHANGE_COOKIE, path=EXCHANGE_PATH)
-    return {"token": token, "username": user.username, "role": user.role}
+    set_browser_session(response, token)
+    return {"username": user.username, "role": user.role}

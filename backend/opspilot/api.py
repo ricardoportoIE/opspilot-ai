@@ -18,7 +18,10 @@ from .case_api import router as case_router
 from .case_copilot import router as case_copilot_router
 from .dashboard_api import router as dashboard_router
 from .decision_details import DecisionDetails, describe
-from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, property_access, sign_in, token_digest
+from .http_security import (
+    RequestSizeLimit, clear_browser_session, demo_password_enabled, require_browser_origin, set_browser_session,
+)
+from .identity import Actor, Clock, Db, assigned_properties, fail, inaccessible, property_access, sign_in
 from .enquiries import Citation, review
 from .mcp_client import ReservationReader, ToolUnavailable, get_reservation_reader
 from .models import AssessmentAudit, AuditEvent, Enquiry, LoginSession, Property
@@ -28,11 +31,17 @@ from .refunds import EXPLANATIONS, Decision
 from .reservation_contract import Reference
 from .resolutions import ResolutionOptions
 from .providers import PROMPT_VERSION
-from .oidc import demo_password_enabled, router as oidc_router
+from .oidc import router as oidc_router
+from .sign_in_limits import admit, clear_account_limit
 from .telemetry import configure, correlated, log_event, span
 
 configure("opspilot-api")
-app = FastAPI(title="OpsPilot AI", version="0.1.0")
+app = FastAPI(
+    title="OpsPilot AI", version="0.1.0", redoc_url=None,
+    docs_url="/docs" if demo_password_enabled() else None,
+    openapi_url="/openapi.json" if demo_password_enabled() else None,
+)
+app.add_middleware(RequestSizeLimit)
 app.include_router(policy_router)
 app.include_router(approval_router)
 app.include_router(case_router)
@@ -68,6 +77,9 @@ async def correlation(request: Request, call_next):
         log_event("http_request", method=request.method, route=route, status=response.status_code)
     response.headers["X-Correlation-ID"] = request.state.correlation_id
     response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 
@@ -115,11 +127,19 @@ def ready(db: Db):
 
 
 @app.post("/api/v1/sessions")
-def login(payload: SignIn, db: Db, current_time: Clock):
+def login(payload: SignIn, request: Request, response: Response, db: Db, current_time: Clock, browser: bool = False):
     if not demo_password_enabled():
         raise fail(403, "PASSWORD_SIGN_IN_DISABLED", "Use your corporate account to sign in.")
+    if browser:
+        require_browser_origin(request)
+    admit(db, request, current_time, "password", payload.username)
     token, user = sign_in(db, payload.username, payload.password, current_time)
-    return {"token": token, "username": user.username, "role": user.role}
+    clear_account_limit(db, payload.username)
+    account = {"username": user.username, "role": user.role}
+    if browser:
+        set_browser_session(response, token)
+        return account
+    return {**account, "token": token}
 
 
 @app.get("/api/v1/me")
@@ -130,12 +150,14 @@ def me(actor: Actor, db: Db):
 
 @app.delete("/api/v1/sessions/current", status_code=204)
 def logout(request: Request, actor: Actor, db: Db):
-    token = request.headers["Authorization"].partition(" ")[2]
-    session = db.get(LoginSession, token_digest(token))
+    session = db.get(LoginSession, request.state.session_digest)
     if session and session.user_id == actor.id:
         db.delete(session)
         db.commit()
-    return Response(status_code=204)
+    response = Response(status_code=204)
+    if request.state.browser_session:
+        clear_browser_session(response)
+    return response
 
 
 @app.post("/api/v1/enquiries", response_model=EnquiryResult)
@@ -151,6 +173,10 @@ def enquiry(payload: EnquiryInput, request: Request, actor: Actor, db: Db, curre
             decision=Decision.UNDETERMINED, permitted_next_steps=["manual_review"],
             explanation="The reservation service is temporarily unavailable. Refer this enquiry for manual review.",
         )
+    if reservation is not None:
+        db.refresh(actor)
+        if not property_access(db, actor, reservation.property_code):
+            reservation = None
     assessment_started = perf_counter()
     reviewed = review(db, actor, reservation, payload.question, current_time, provider,
                       allocate=lambda: reserve_enquiry(db, reservation.property_code, current_time)) if reservation else None

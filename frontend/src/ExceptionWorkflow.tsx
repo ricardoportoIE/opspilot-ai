@@ -47,8 +47,7 @@ const date = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'long', timeStyle: 'short', timeZone: 'Europe/London', hourCycle: 'h23',
 })
 
-export function ExceptionWorkflow({ token, role, properties, enquiry, readPassage, showQueue }: {
-  token: string
+export function ExceptionWorkflow({ role, properties, enquiry, readPassage, showQueue }: {
   role: string
   properties: string[]
   enquiry?: Enquiry
@@ -72,37 +71,37 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
   useEffect(() => {
     if (role !== 'supervisor') return
     let active = true
-    api<Summary[]>(queuePath(), token).then(result => { if (active) setQueue(result) })
+    api<Summary[]>(queuePath()).then(result => { if (active) setQueue(result) })
       .catch(reason => { if (active) setQueueError(message(reason)) })
     return () => { active = false }
-  }, [role, property, token])
+  }, [role, property])
 
   useEffect(() => {
     let active = true
-    api<Summary[]>('/exception-requests', token).then(result => { if (active) setRecent(result) })
+    api<Summary[]>('/exception-requests').then(result => { if (active) setRecent(result) })
       .catch(reason => { if (active) setError(message(reason)) })
     return () => { active = false }
-  }, [token])
+  }, [])
 
   useEffect(() => {
     if (!id || !pending) return
     let active = true
     const timer = window.setInterval(() => {
-      api<Exception>(`/exception-requests/${id}`, token).then(result => { if (active) setItem(result) })
+      api<Exception>(`/exception-requests/${id}`).then(result => { if (active) setItem(result) })
         .catch(reason => { if (active) setError(message(reason)) })
     }, 1400)
     return () => { active = false; window.clearInterval(timer) }
-  }, [id, pending, token])
+  }, [id, pending])
 
   async function refreshQueue() {
     setQueueError('')
-    try { setQueue(await api<Summary[]>(queuePath(), token)) }
+    try { setQueue(await api<Summary[]>(queuePath())) }
     catch (reason) { setQueueError(message(reason)) }
   }
 
   async function open(id: string) {
     setError('')
-    try { setItem(await api<Exception>(`/exception-requests/${id}`, token)) }
+    try { setItem(await api<Exception>(`/exception-requests/${id}`)) }
     catch (reason) { setError(message(reason)) }
   }
 
@@ -110,7 +109,7 @@ export function ExceptionWorkflow({ token, role, properties, enquiry, readPassag
     setBusy(true)
     setError('')
     try {
-      const updated = await api<Exception>(path, token, { method, body: JSON.stringify(payload) })
+      const updated = await api<Exception>(path, { method, body: JSON.stringify(payload) })
       setItem(updated)
       if (path === '/exception-requests') setRecent(previous => [updated, ...previous].slice(0, 20))
       if (path.endsWith('/decision')) await refreshQueue()

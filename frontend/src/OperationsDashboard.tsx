@@ -31,8 +31,8 @@ function duration(seconds: number | null) {
   return hours ? `${hours} h ${minutes % 60} min` : `${minutes} min`
 }
 
-export function OperationsDashboard({ token, properties, openCases }: {
-  token: string; properties: string[]; openCases: () => void
+export function OperationsDashboard({ properties, openCases }: {
+  properties: string[]; openCases: () => void
 }) {
   const [property, setProperty] = useState('')
   const [days, setDays] = useState('7')
@@ -45,11 +45,11 @@ export function OperationsDashboard({ token, properties, openCases }: {
 
   useEffect(() => {
     let active = true
-    api<Dashboard>(`/operations-dashboard?${query}`, token)
+    api<Dashboard>(`/operations-dashboard?${query}`)
       .then(result => { if (active) setDashboard(result) })
       .catch(reason => { if (active) setError(message(reason)) })
     return () => { active = false }
-  }, [query, token, refresh])
+  }, [query, refresh])
 
   function clear() {
     setError('')

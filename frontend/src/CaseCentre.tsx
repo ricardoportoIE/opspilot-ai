@@ -40,8 +40,7 @@ const date = new Intl.DateTimeFormat('en-GB', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/London',
 })
 
-export function CaseCentre({ token, active, enquiryId, openCentre }: {
-  token: string
+export function CaseCentre({ active, enquiryId, openCentre }: {
   active: boolean
   enquiryId?: string
   openCentre: () => void
@@ -54,10 +53,10 @@ export function CaseCentre({ token, active, enquiryId, openCentre }: {
   useEffect(() => {
     if (!active) return
     let current = true
-    api<CaseSummary[]>('/cases', token).then(result => { if (current) setRecords(result) })
+    api<CaseSummary[]>('/cases').then(result => { if (current) setRecords(result) })
       .catch(reason => { if (current) setError(message(reason)) })
     return () => { current = false }
-  }, [active, token])
+  }, [active])
 
   function update(result: CaseDetail) {
     setItem(result)
@@ -68,7 +67,7 @@ export function CaseCentre({ token, active, enquiryId, openCentre }: {
     setBusy(true)
     setError('')
     try {
-      update(await api<CaseDetail>('/cases', token, { method: 'POST', body: JSON.stringify({ enquiry_id: enquiryId }) }))
+      update(await api<CaseDetail>('/cases', { method: 'POST', body: JSON.stringify({ enquiry_id: enquiryId }) }))
       openCentre()
     } catch (reason) {
       setError(message(reason))
@@ -80,7 +79,7 @@ export function CaseCentre({ token, active, enquiryId, openCentre }: {
   async function loadCase(id: string) {
     setError('')
     try {
-      update(await api<CaseDetail>(`/cases/${id}`, token))
+      update(await api<CaseDetail>(`/cases/${id}`))
     } catch (reason) {
       setError(message(reason))
     }
@@ -91,7 +90,7 @@ export function CaseCentre({ token, active, enquiryId, openCentre }: {
     setBusy(true)
     setError('')
     try {
-      update(await api<CaseDetail>(`/cases/${item.id}/actions`, token, {
+      update(await api<CaseDetail>(`/cases/${item.id}/actions`, {
         method: 'POST', body: JSON.stringify({ action, note, revision: item.revision }),
       }))
     } catch (reason) {
@@ -150,7 +149,7 @@ export function CaseCentre({ token, active, enquiryId, openCentre }: {
           {entry.note && <p className="passage">{entry.note}</p>}
         </li>)}
       </ol>
-      <CaseReply key={`${item.id}:${item.revision}`} token={token} caseId={item.id} caseRevision={item.revision} />
+      <CaseReply key={`${item.id}:${item.revision}`} caseId={item.id} caseRevision={item.revision} />
     </section>}
   </>
 }

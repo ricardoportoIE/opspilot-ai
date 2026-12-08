@@ -49,7 +49,9 @@ def db(test_engine):
 
 
 @pytest.fixture
-def client(db):
+def client(db, monkeypatch):
+    monkeypatch.setenv("OPSPILOT_DEMO", "true")
+    monkeypatch.setenv("OPSPILOT_PUBLIC_ORIGIN", "http://127.0.0.1:5177")
     app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[now] = lambda: FIXED_TIME
     app.dependency_overrides[get_reservation_reader] = lambda: (

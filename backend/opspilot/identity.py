@@ -1,15 +1,17 @@
 import hashlib
 import hmac
+import re
 import secrets
 from datetime import datetime, timedelta
 from typing import Annotated
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .database import as_utc, get_db, now
+from .http_security import SAFE_METHODS, browser_origin, browser_session_cookie, require_browser_origin
 from .models import LoginSession, Membership, Property, User
 
 Db = Annotated[Session, Depends(get_db)]
@@ -57,12 +59,22 @@ def issue_session(db: Session, user: User, current_time: datetime) -> str:
 
 
 def current_user(
-    db: Db, current_time: Clock, credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
+    request: Request, db: Db, current_time: Clock,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> User:
-    session = db.get(LoginSession, token_digest(credentials.credentials)) if credentials else None
+    browser = credentials is None
+    if browser and browser_origin() is None:
+        raise fail(401, "SIGN_IN_REQUIRED", "Sign in to continue.")
+    token = request.cookies.get(browser_session_cookie(), "") if browser else credentials.credentials
+    digest = token_digest(token) if re.fullmatch(r"[a-zA-Z0-9_-]{43}", token) else None
+    session = db.get(LoginSession, digest) if digest else None
     user = db.get(User, session.user_id) if session and as_utc(session.expires_at) > current_time else None
     if not user or not user.active:
         raise fail(401, "SIGN_IN_REQUIRED", "Sign in to continue.")
+    if browser and request.method not in SAFE_METHODS:
+        require_browser_origin(request)
+    request.state.session_digest = digest
+    request.state.browser_session = browser
     return user
 
 

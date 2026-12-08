@@ -11,8 +11,7 @@ const decisions: Record<string, string> = {
   UNDETERMINED: 'Manual review required',
 }
 
-export function PolicySimulator({ token, version, close }: {
-  token: string
+export function PolicySimulator({ version, close }: {
   version: { id: number; title: string; rate_plan: string }
   close: () => void
 }) {
@@ -27,7 +26,7 @@ export function PolicySimulator({ token, version, close }: {
     setError('')
     setBusy(true)
     try {
-      setComparison(await api<Comparison>(`/policy-versions/${version.id}/simulate`, token, {
+      setComparison(await api<Comparison>(`/policy-versions/${version.id}/simulate`, {
         method: 'POST', body: JSON.stringify({ minutes_before_check_in: Number(data.get('minutes')) }),
       }))
     } catch (reason) {

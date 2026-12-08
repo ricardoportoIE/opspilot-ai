@@ -12,7 +12,7 @@ type Audit = {
   correlation_id: string
 }
 
-export function AssessmentAudit({ token, enquiryId }: { token: string; enquiryId: string }) {
+export function AssessmentAudit({ enquiryId }: { enquiryId: string }) {
   const [audit, setAudit] = useState<Audit>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -20,7 +20,7 @@ export function AssessmentAudit({ token, enquiryId }: { token: string; enquiryId
   async function load() {
     setLoading(true)
     setError('')
-    try { setAudit(await api<Audit>(`/enquiries/${enquiryId}/assessment-audit`, token)) }
+    try { setAudit(await api<Audit>(`/enquiries/${enquiryId}/assessment-audit`)) }
     catch (reason) { setError(message(reason)) }
     finally { setLoading(false) }
   }

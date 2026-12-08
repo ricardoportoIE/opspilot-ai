@@ -19,6 +19,7 @@ const preview = path.join(output, 'workspace.png')
 const browser = await chromium.launch({ slowMo: 110 })
 const context = await browser.newContext({
   baseURL,
+  bypassCSP: true,
   viewport,
   locale: 'en-GB',
   timezoneId: 'Europe/London',

@@ -21,7 +21,7 @@ function utcInput(date: string | null | undefined) {
   return date ? new Date(date).toISOString().slice(0, 16) : ''
 }
 
-export function PolicyAdmin({ token }: { token: string }) {
+export function PolicyAdmin({ token, properties }: { token: string; properties: string[] }) {
   const [versions, setVersions] = useState<Version[]>([])
   const [editing, setEditing] = useState<EditableVersion>()
   const [simulation, setSimulation] = useState<Version>()
@@ -94,7 +94,9 @@ export function PolicyAdmin({ token }: { token: string }) {
       <h1>Policy administration</h1>
       <form key={editing?.id ?? 'new'} onSubmit={createDraft}>
         {!editing && <div className="field-pair">
-          <label>Property<select name="property_code"><option value="YORK">York</option><option value="BATH">Bath</option></select></label>
+          <label>Property<select name="property_code" defaultValue={properties.includes('YORK') ? 'YORK' : properties[0]}>
+            {properties.map(code => <option key={code} value={code}>{code}</option>)}
+          </select></label>
           <label>Rate plan<select name="rate_plan" value={ratePlan} onChange={event => setRatePlan(event.target.value)}><option value="flexible">Flexible</option><option value="non_refundable">Non-refundable</option></select></label>
         </div>}
         <label>Policy title<input name="title" maxLength={150} defaultValue={editing?.title} required /></label>

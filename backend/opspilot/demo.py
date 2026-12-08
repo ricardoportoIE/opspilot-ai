@@ -10,7 +10,7 @@ from .database import Base, engine, now
 from .demo_policies import link_booked_policies, seed_policies
 from .identity import password_hash
 from .mcp_client import ToolUnavailable, write_ticket
-from .models import ExecutionJob, Membership, Property, Reservation, Ticket, User
+from .models import DEMO_ORGANISATION, ExecutionJob, Membership, Organisation, Property, Reservation, Ticket, User
 from .providers import FakeProvider, Provider, get_provider
 
 DEMO_PASSWORD = "opspilot-demo"
@@ -35,6 +35,9 @@ RESERVATIONS = (
 
 
 def seed(db: Session, current_time, provider: Provider | None = None):
+    if not db.get(Organisation, DEMO_ORGANISATION):
+        db.add(Organisation(code=DEMO_ORGANISATION, name="OpsPilot Demo"))
+        db.flush()
     for code, name in (("YORK", "York Minster Hotel"), ("BATH", "Bath Crescent Hotel")):
         if not db.get(Property, code):
             db.add(Property(code=code, name=name))

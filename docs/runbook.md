@@ -107,3 +107,13 @@ For a separate Compose project, set `OPSPILOT_BASE_URL` to its web address and `
 ## Monitor AI assessments
 
 The Operations dashboard shows assessment duration, model attempts, manual fallbacks and reported chat token usage within each assigned property. Estimated chat cost uses the configured input and output prices when the provider reports usage. Set `OPSPILOT_DAILY_AI_ENQUIRY_LIMIT` to cap assessment attempts per property and UTC day. The default of 0 allows all attempts. If capacity is exhausted or an assessment provider is unavailable, the enquiry remains available for manual review.
+
+## Configure corporate sign-in
+
+Register a confidential OpenID Connect client for the workspace with the exact callback path `/api/v1/sso/callback`. Use the issuer's authorisation, token and JWKS URLs and configure `client_secret_basic`, RS256 and the S256 proof key flow. Set the `OPSPILOT_OIDC_*` environment values from the example configuration. Set `OPSPILOT_DEMO=false` for a deployment that uses corporate accounts. [OpenID Connect Core](https://openid.net/specs/openid-connect-core-1_0.html) · [Example settings](../.env.example)
+
+```bash
+docker compose exec -T api python -m opspilot.provision --organisation ACME --organisation-name 'Acme Hotels' --property ACME-YORK --property-name 'Acme York' --username supervisor.acme --subject SUBJECT_FROM_IDP --role supervisor
+```
+
+Provisioning binds the issuer and exact subject to a local account. Choose unique organisation, property and reservation codes. Operational roles require property assignments, and policy administrators manage policies for their own organisation. Deactivate the local account to revoke its OpsPilot sessions. The project validates the sign-in flow using a simulated identity provider.

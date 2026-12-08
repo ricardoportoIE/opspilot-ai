@@ -29,7 +29,7 @@ class PolicyContent(BaseModel):
 
 
 class PolicyDraft(PolicyContent):
-    property_code: Annotated[str, StringConstraints(pattern=r"^[A-Z]{1,20}$")]
+    property_code: Annotated[str, StringConstraints(pattern=r"^[A-Z0-9-]{1,20}$")]
     rate_plan: Literal["flexible", "non_refundable"]
 
 
@@ -78,6 +78,22 @@ def admin_only(actor: User):
         raise fail(403, "ACCESS_DENIED", "Policy administration requires an authorised account.")
 
 
+def managed_properties(actor: User):
+    return select(Property.code).where(Property.organisation_code == actor.organisation_code)
+
+
+def managed_version(db: Db, actor: User, version_id: int, lock: bool = False):
+    statement = select(PolicyVersion).join(Policy).where(
+        PolicyVersion.id == version_id, Policy.property_code.in_(managed_properties(actor)),
+    )
+    if lock:
+        statement = statement.with_for_update(of=PolicyVersion)
+    version = db.scalar(statement)
+    if version is None:
+        raise inaccessible()
+    return version
+
+
 def validate_window(payload: PolicyContent, rate_plan: str):
     if payload.effective_until and payload.effective_until <= payload.effective_from:
         raise fail(422, "INVALID_WINDOW", "End the effective window after its start.")
@@ -88,7 +104,9 @@ def validate_window(payload: PolicyContent, rate_plan: str):
 @router.get("/policy-versions", response_model=list[PolicySummary])
 def list_versions(actor: Actor, db: Db):
     admin_only(actor)
-    versions = db.execute(select(PolicyVersion, Policy).join(Policy).order_by(PolicyVersion.id.desc()))
+    versions = db.execute(select(PolicyVersion, Policy).join(Policy).where(
+        Policy.property_code.in_(managed_properties(actor)),
+    ).order_by(PolicyVersion.id.desc()))
     return [summary(version, policy) for version, policy in versions]
 
 
@@ -96,8 +114,8 @@ def list_versions(actor: Actor, db: Db):
 def create_draft(payload: PolicyDraft, actor: Actor, db: Db):
     admin_only(actor)
     validate_window(payload, payload.rate_plan)
-    if db.get(Property, payload.property_code) is None:
-        raise fail(422, "INVALID_PROPERTY", "Select an existing property.")
+    if db.scalar(managed_properties(actor).where(Property.code == payload.property_code)) is None:
+        raise fail(422, "INVALID_PROPERTY", "Select a property in your organisation.")
     policy = db.scalar(select(Policy).where(
         Policy.property_code == payload.property_code, Policy.rate_plan == payload.rate_plan
     ))
@@ -118,9 +136,7 @@ def create_draft(payload: PolicyDraft, actor: Actor, db: Db):
 @router.get("/policy-versions/{version_id}")
 def read_version(version_id: int, actor: Actor, db: Db):
     admin_only(actor)
-    version = db.get(PolicyVersion, version_id)
-    if version is None:
-        raise inaccessible()
+    version = managed_version(db, actor, version_id)
     policy = db.get(Policy, version.policy_id)
     return {**summary(version, policy).model_dump(), "markdown": version.markdown}
 
@@ -128,9 +144,7 @@ def read_version(version_id: int, actor: Actor, db: Db):
 @router.patch("/policy-versions/{version_id}", response_model=PolicySummary)
 def edit_version(version_id: int, payload: PolicyContent, actor: Actor, db: Db):
     admin_only(actor)
-    version = db.scalar(select(PolicyVersion).where(PolicyVersion.id == version_id).with_for_update())
-    if version is None:
-        raise inaccessible()
+    version = managed_version(db, actor, version_id, lock=True)
     if version.status != "draft":
         raise fail(409, "POLICY_IMMUTABLE", "Create a new draft to correct a published policy.")
     policy = db.get(Policy, version.policy_id)
@@ -159,9 +173,7 @@ def simulate_outcome(version: PolicyVersion, snapshot: ReservationSnapshot, curr
 @router.post("/policy-versions/{version_id}/simulate", response_model=PolicySimulation)
 def simulate(version_id: int, payload: SimulationInput, actor: Actor, db: Db, current_time: Clock):
     admin_only(actor)
-    version = db.get(PolicyVersion, version_id)
-    if version is None:
-        raise inaccessible()
+    version = managed_version(db, actor, version_id)
     if version.status != "draft":
         raise fail(409, "SIMULATION_REQUIRES_DRAFT", "Select a draft policy to simulate.")
     policy = db.get(Policy, version.policy_id)
@@ -191,9 +203,7 @@ def publish_version(
     replace_open_window: bool = False,
 ):
     admin_only(actor)
-    version = db.get(PolicyVersion, version_id)
-    if version is None:
-        raise inaccessible()
+    version = managed_version(db, actor, version_id)
     policy = db.scalar(select(Policy).where(Policy.id == version.policy_id).with_for_update())
     version = db.scalar(select(PolicyVersion).where(PolicyVersion.id == version_id).with_for_update().execution_options(
         populate_existing=True

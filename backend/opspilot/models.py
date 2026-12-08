@@ -7,20 +7,33 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .database import Base
 
 EMBEDDING_DIMENSIONS = 128
+DEMO_ORGANISATION = "DEMO"
+
+
+class Organisation(Base):
+    __tablename__ = "organisations"
+
+    code: Mapped[str] = mapped_column(String(20), primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
 
 
 class Property(Base):
     __tablename__ = "properties"
+    __table_args__ = (UniqueConstraint("code", "organisation_code", name="uq_properties_organisation"),)
 
     code: Mapped[str] = mapped_column(String(20), primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
     timezone: Mapped[str] = mapped_column(String(50), default="Europe/London")
+    organisation_code: Mapped[str] = mapped_column(
+        ForeignKey("organisations.code", name="fk_properties_organisation"), server_default=DEMO_ORGANISATION,
+    )
 
 
 class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("role in ('staff', 'supervisor', 'policy_admin')", name="user_role"),
+        UniqueConstraint("id", "organisation_code", name="uq_users_organisation"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -28,13 +41,49 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(150))
     role: Mapped[str] = mapped_column(String(20))
     active: Mapped[bool] = mapped_column(default=True)
+    organisation_code: Mapped[str] = mapped_column(
+        ForeignKey("organisations.code", name="fk_users_organisation"), server_default=DEMO_ORGANISATION,
+    )
 
 
 class Membership(Base):
     __tablename__ = "property_memberships"
+    __table_args__ = (
+        ForeignKeyConstraint(["user_id", "organisation_code"], ["users.id", "users.organisation_code"],
+                             name="fk_membership_user_organisation"),
+        ForeignKeyConstraint(["property_code", "organisation_code"], ["properties.code", "properties.organisation_code"],
+                             name="fk_membership_property_organisation"),
+    )
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     property_code: Mapped[str] = mapped_column(ForeignKey("properties.code"), primary_key=True)
+    organisation_code: Mapped[str] = mapped_column(String(20), server_default=DEMO_ORGANISATION)
+
+
+class OIDCIdentity(Base):
+    __tablename__ = "oidc_identities"
+
+    issuer: Mapped[str] = mapped_column(String(255), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), unique=True)
+
+
+class OIDCAttempt(Base):
+    __tablename__ = "oidc_attempts"
+
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    browser_hash: Mapped[str] = mapped_column(String(64))
+    nonce: Mapped[str] = mapped_column(String(100))
+    verifier: Mapped[str] = mapped_column(String(100))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class OIDCExchange(Base):
+    __tablename__ = "oidc_exchanges"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class LoginSession(Base):
